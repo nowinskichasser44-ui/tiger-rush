@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#111215" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="Tiger Rush: kart racing on the real University of Missouri campus." />
+  <title>Tiger Rush · Mizzou Campus Grand Prix</title>
+  <meta name="apple-mobile-web-app-title" content="Tiger Rush" />
+  <link rel="icon" href="%BASE_URL%brand/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="%BASE_URL%brand/apple-touch-icon.png" />
+  <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas"></canvas>
+    <div id="vignette" class="vignette"></div>
+
+    <!-- ===== Top-right bar (menus): sound + language ===== -->
+    <div id="topbar" class="topbar hidden">
+      <button id="btn-sound" class="icon-btn" type="button" data-i18n-aria="settings.mute">
+        <svg class="ico ico-on" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" /></svg>
+        <svg class="ico ico-off" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" /></svg>
+      </button>
+      <div class="lang-picker">
+        <button id="btn-lang" class="lang-btn" type="button" aria-haspopup="listbox" data-i18n-aria="ui.language">
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" /><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18" fill="none" /></svg>
+          <span id="lang-current">English</span>
+          <svg class="caret" viewBox="0 0 12 12"><path d="M2 4l4 4 4-4" fill="none" /></svg>
+        </button>
+        <ul id="lang-menu" class="lang-menu hidden" role="listbox"></ul>
+      </div>
+    </div>
+
+    <!-- ===== Title screen (live campus flyover behind it) ===== -->
+    <section id="screen-title" class="screen title-screen hidden">
+      <div class="title-shade"></div>
+      <div class="title-col">
+        <div class="brand-row">
+          <img id="brand-logo" class="brand-logo hidden" alt="Mizzou" />
+          <span id="brand-wordmark" class="wordmark">MIZZOU</span>
+          <span class="brand-est" data-i18n="title.est">EST. 1839</span>
+        </div>
+        <div class="title-kicker" data-i18n="title.kicker">UNIVERSITY OF MISSOURI · COLUMBIA, MO</div>
+        <h1 class="game-logo" aria-label="Tiger Rush">
+          <span class="logo-stripes" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="logo-l1">TIGER</span><span class="logo-l2">RUSH</span>
+        </h1>
+        <p class="tagline" data-i18n="title.tagline"></p>
+        <nav class="title-actions">
+          <button id="btn-play" class="btn-play" type="button"><span data-i18n="ui.play">PLAY</span><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" /></svg></button>
+          <div class="title-sub-actions">
+            <button id="btn-howto" class="btn-ghost" type="button" data-i18n="ui.howto">HOW TO PLAY</button>
+            <button id="btn-settings" class="btn-ghost" type="button" data-i18n="ui.settings">SETTINGS</button>
+          </div>
+        </nav>
+        <div class="title-meta" data-i18n="title.meta"></div>
+      </div>
+      <aside class="fact-card">
+        <div class="fact-h"><span class="paw" aria-hidden="true"></span><span data-i18n="facts.h">DID YOU KNOW?</span></div>
+        <p id="fact-text" class="fact-text"></p>
+      </aside>
+      <footer class="screen-footer"><span data-i18n="attrib"></span></footer>
+    </section>
+
+    <!-- ===== Track select ===== -->
+    <section id="screen-select" class="screen select-screen hidden">
+      <div class="select-shell">
+        <header class="select-header">
+          <button id="btn-select-back" class="btn-back" type="button">
+            <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" /></svg><span data-i18n="ui.back">Back</span>
+          </button>
+          <div class="select-titles">
+            <div class="kicker-gold" data-i18n="select.kicker">TRACK SELECT</div>
+            <h2 class="select-title" data-i18n="select.title">Choose your track</h2>
+            <p class="select-sub" data-i18n="select.sub"></p>
+          </div>
+          <span class="wordmark wordmark-sm">MIZZOU</span>
+        </header>
+        <div id="track-grid" class="track-grid"></div>
+        <footer class="screen-footer static"><span data-i18n="attrib"></span></footer>
+      </div>
+    </section>
+
+    <!-- ===== How to play ===== -->
+    <div id="modal-howto" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-panel howto-panel">
+        <header class="modal-head">
+          <h2 data-i18n="how.title">How to Play</h2>
+          <button class="btn-x" type="button" data-close data-i18n-aria="ui.close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" /></svg></button>
+        </header>
+        <nav class="tabs" id="howto-tabs">
+          <button type="button" data-page="0" data-i18n="how.goal.h"></button>
+          <button type="button" data-page="1" data-i18n="how.controls.h"></button>
+          <button type="button" data-page="2" data-i18n="how.drift.h"></button>
+          <button type="button" data-page="3" data-i18n="how.campus.h"></button>
+        </nav>
+        <div class="howto-pages">
+          <section class="howto-page" data-page="0">
+            <div class="howto-art art-goal" aria-hidden="true">
+              <span class="beacon"></span><span class="route"></span><span class="flag"></span>
+            </div>
+            <div class="howto-text">
+              <p data-i18n="how.goal.p1"></p>
+              <p data-i18n="how.goal.p2"></p>
+              <p data-i18n="how.goal.p3"></p>
+            </div>
+          </section>
+          <section class="howto-page" data-page="1">
+            <div class="controls-cols">
+              <div class="ctl-col keys">
+                <h3 data-i18n="how.controls.keyboard"></h3>
+                <table class="ctl-table">
+                  <tr><td><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd></td><td data-i18n="ctl.steer"></td></tr>
+                  <tr><td><kbd>W</kbd> / <kbd>↑</kbd></td><td data-i18n="ctl.accel"></td></tr>
+                  <tr><td><kbd>S</kbd> / <kbd>↓</kbd></td><td data-i18n="ctl.brake"></td></tr>
+                  <tr class="hot"><td><kbd>Space</kbd></td><td data-i18n="ctl.drift"></td></tr>
+                  <tr class="hot"><td><kbd>Shift</kbd></td><td data-i18n="ctl.nitro"></td></tr>
+                  <tr><td><kbd>R</kbd></td><td data-i18n="ctl.reset"></td></tr>
+                  <tr><td><kbd>Shift</kbd>+<kbd>R</kbd></td><td data-i18n="ctl.restart"></td></tr>
+                  <tr><td><kbd>Esc</kbd> / <kbd>P</kbd></td><td data-i18n="ctl.pause"></td></tr>
+                </table>
+              </div>
+              <div class="ctl-col">
+                <h3 data-i18n="how.controls.touch"></h3>
+                <div class="touch-diagram" aria-hidden="true">
+                  <div class="td-screen">
+                    <span class="td-l">◀</span><span class="td-r">▶</span>
+                    <span class="td-b td-drift"></span><span class="td-b td-nitro"></span><span class="td-b td-brake"></span>
+                    <span class="td-top">❚❚ ↺</span>
+                  </div>
+                </div>
+                <ul class="touch-list">
+                  <li data-i18n="how.touch.left"></li>
+                  <li data-i18n="how.touch.right"></li>
+                  <li data-i18n="how.touch.top"></li>
+                  <li class="muted" data-i18n="how.touch.auto"></li>
+                </ul>
+              </div>
+            </div>
+          </section>
+          <section class="howto-page" data-page="2">
+            <div class="howto-text">
+              <p data-i18n="how.drift.p1"></p>
+              <p data-i18n="how.drift.p2"></p>
+              <div class="tier-row">
+                <div class="tier t1"><span class="spark"></span><span data-i18n="tier.1"></span></div>
+                <div class="tier t2"><span class="spark"></span><span data-i18n="tier.2"></span></div>
+                <div class="tier t3"><span class="spark"></span><span data-i18n="tier.3"></span></div>
+              </div>
+              <p data-i18n="how.drift.p3"></p>
+              <div class="tip-box">
+                <span class="tip-tag" data-i18n="how.tip.h">TIP</span>
+                <p data-i18n="how.tip.p"></p>
+              </div>
+            </div>
+          </section>
+          <section class="howto-page" data-page="3">
+            <ul class="rule-list">
+              <li><span class="rule-ico ico-grass"></span><p data-i18n="how.campus.p1"></p></li>
+              <li><span class="rule-ico ico-reset">↺</span><p data-i18n="how.campus.p2"></p></li>
+              <li><span class="rule-ico ico-lead"></span><p data-i18n="how.campus.p3"></p></li>
+              <li><span class="rule-ico ico-m">M</span><p data-i18n="how.campus.p4"></p></li>
+            </ul>
+          </section>
+        </div>
+        <footer class="modal-foot">
+          <button id="howto-prev" class="btn-ghost sm" type="button" data-i18n="ui.prev"></button>
+          <div id="howto-dots" class="dots"><i></i><i></i><i></i><i></i></div>
+          <button id="howto-next" class="btn-gold sm" type="button" data-i18n="ui.next"></button>
+        </footer>
+      </div>
+    </div>
+
+    <!-- ===== Settings ===== -->
+    <div id="modal-settings" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-panel settings-panel">
+        <header class="modal-head">
+          <h2 data-i18n="settings.title">Settings</h2>
+          <button class="btn-x" type="button" data-close data-i18n-aria="ui.close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" /></svg></button>
+        </header>
+        <div class="settings-body">
+          <section class="set-group">
+            <h3 data-i18n="settings.audio"></h3>
+            <label class="set-row"><span data-i18n="settings.master"></span><input type="range" min="0" max="100" data-set="master" /></label>
+            <label class="set-row"><span data-i18n="settings.music"></span><input type="range" min="0" max="100" data-set="music" /></label>
+            <label class="set-row"><span data-i18n="settings.sfx"></span><input type="range" min="0" max="100" data-set="sfx" /></label>
+            <label class="set-row"><span data-i18n="settings.ambience"></span><input type="range" min="0" max="100" data-set="ambience" /></label>
+            <div class="set-row"><span data-i18n="settings.mute"></span><button type="button" class="toggle" data-toggle="muted"></button></div>
+          </section>
+          <section class="set-group">
+            <h3 data-i18n="settings.graphics"></h3>
+            <div class="set-row"><span data-i18n="settings.quality"></span>
+              <div class="seg" data-seg="quality">
+                <button type="button" data-v="auto" data-i18n="q.auto"></button>
+                <button type="button" data-v="high" data-i18n="q.high"></button>
+                <button type="button" data-v="medium" data-i18n="q.medium"></button>
+                <button type="button" data-v="low" data-i18n="q.low"></button>
+              </div>
+            </div>
+            <div class="set-row"><span data-i18n="ui.language"></span><select id="set-lang" class="set-select"></select></div>
+          </section>
+          <section class="set-group">
+            <h3 data-i18n="settings.controls"></h3>
+            <div class="set-row"><span data-i18n="settings.autoAccel"></span><button type="button" class="toggle" data-toggle="autoAccel"></button></div>
+            <div class="set-row"><span data-i18n="settings.touchSize"></span>
+              <div class="seg" data-seg="touchSize">
+                <button type="button" data-v="s" data-i18n="size.s"></button>
+                <button type="button" data-v="m" data-i18n="size.m"></button>
+                <button type="button" data-v="l" data-i18n="size.l"></button>
+              </div>
+            </div>
+          </section>
+          <section class="set-group">
+            <h3 data-i18n="settings.data"></h3>
+            <div class="set-row"><span id="reset-times-msg" class="muted"></span><button id="btn-reset-times" type="button" class="btn-ghost sm danger" data-i18n="settings.resetTimes"></button></div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Pause ===== -->
+    <div id="modal-pause" class="modal pause-modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-panel pause-panel">
+        <div class="kicker-gold" id="pause-track"></div>
+        <h2 class="pause-title" data-i18n="pause.title">Paused</h2>
+        <div class="pause-actions">
+          <button id="btn-resume" class="btn-gold" type="button" data-i18n="ui.resume"></button>
+          <button id="btn-pause-restart" class="btn-ghost" type="button" data-i18n="ui.restart"></button>
+          <button id="btn-pause-howto" class="btn-ghost" type="button" data-i18n="ui.howto"></button>
+          <button id="btn-pause-settings" class="btn-ghost" type="button" data-i18n="ui.settings"></button>
+          <button id="btn-pause-tracks" class="btn-ghost" type="button" data-i18n="ui.chooseTrack"></button>
+          <button id="btn-pause-menu" class="btn-ghost" type="button" data-i18n="ui.mainMenu"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Race HUD ===== -->
+    <div id="hud-top-left" class="hud-panel hidden">
+      <div class="hud-header">
+        <span id="hud-track-name" class="badge-track"></span>
+        <span id="hud-fps" class="fps-pill hidden"></span>
+      </div>
+      <div class="lap-row">
+        <span id="hud-lap-label" class="label"></span>
+        <span id="hud-lap" class="lap-value">1 <small>/ 3</small></span>
+      </div>
+      <div class="time-grid">
+        <div class="time-item">
+          <span id="hud-cur-label" class="label"></span>
+          <span id="hud-lap-time" class="mono">00:00.00</span>
+        </div>
+        <div class="time-item">
+          <span id="hud-best-label" class="label"></span>
+          <span id="hud-best-lap" class="mono accent">--:--.--</span>
+        </div>
+        <div class="time-item hide-compact">
+          <span class="label" data-i18n="hud.total"></span>
+          <span id="hud-total-time" class="mono">00:00.00</span>
+        </div>
+      </div>
+      <div class="cp-row">
+        <span class="label" data-i18n="hud.next"></span>
+        <span id="hud-next-cp" class="cp-name">--</span>
+      </div>
+    </div>
+
+    <div id="hud-top-right" class="hud-top-right hidden">
+      <button id="btn-hud-reset" class="round-btn" type="button" data-i18n-aria="ui.reset">
+        <svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.1-5" fill="none" /><path d="M4 4v5h5" fill="none" /></svg>
+      </button>
+      <button id="btn-hud-pause" class="round-btn" type="button" data-i18n-aria="ui.pause">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" fill="none" /></svg>
+      </button>
+    </div>
+
+    <div id="hud-banner" class="banner hidden">
+      <div id="banner-title" class="banner-title"></div>
+      <div id="banner-sub" class="banner-sub"></div>
+    </div>
+
+    <div id="hud-countdown" class="countdown hidden"></div>
+    <div id="hud-wrongway" class="wrongway hidden"><span data-i18n="hud.wrongWay"></span><small id="wrongway-sub"></small></div>
+
+    <div id="hud-bottom-left" class="hud-panel hidden">
+      <div class="speed-block">
+        <span id="hud-speed" class="speed-num mono">0</span>
+        <span class="speed-unit">km/h</span>
+        <span id="hud-surface-pill" class="surface-pill road"></span>
+      </div>
+      <div class="gauge-wrap">
+        <div class="gauge-header">
+          <span class="label"><span data-i18n="hud.nitro"></span> <kbd class="key-only">Shift</kbd></span>
+          <span id="hud-drift-state" class="drift-tag"></span>
+        </div>
+        <div class="gauge-bar">
+          <div id="hud-nitro-fill" class="gauge-fill"></div>
+          <i class="gauge-tick" style="left:25%"></i><i class="gauge-tick" style="left:50%"></i><i class="gauge-tick" style="left:75%"></i>
+        </div>
+      </div>
+      <div class="controls-hint key-only">
+        <span><kbd>WASD</kbd> <span data-i18n="ctl.steer"></span></span>
+        <span><kbd>Space</kbd> <span data-i18n="ctl.drift"></span></span>
+        <span><kbd>Shift</kbd> <span data-i18n="ctl.nitro"></span></span>
+        <span><kbd>R</kbd> <span data-i18n="ctl.reset"></span></span>
+        <span><kbd>Esc</kbd> <span data-i18n="ctl.pause"></span></span>
+      </div>
+    </div>
+
+    <div id="hud-minimap" class="hud-panel minimap-panel hidden">
+      <canvas id="minimap-canvas" width="210" height="240"></canvas>
+      <div class="minimap-credit" data-i18n="attrib"></div>
+    </div>
+
+    <!-- ===== Touch controls ===== -->
+    <div id="touch-controls" class="touch-controls hidden" data-size="m">
+      <div class="touch-steer">
+        <button type="button" class="tbtn tsteer" data-act="left" aria-label="left"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8z" /></svg></button>
+        <button type="button" class="tbtn tsteer" data-act="right" aria-label="right"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8z" /></svg></button>
+      </div>
+      <div class="touch-actions">
+        <button type="button" class="tbtn tnitro" data-act="nitro"><span data-i18n="touch.nitro"></span><i id="touch-nitro-ring" class="ring"></i></button>
+        <button type="button" class="tbtn tdrift" data-act="drift"><span data-i18n="touch.drift"></span></button>
+        <button type="button" class="tbtn tbrake" data-act="backward"><span data-i18n="touch.brake"></span></button>
+        <button type="button" class="tbtn tgas" data-act="forward"><span data-i18n="touch.gas"></span></button>
+      </div>
+    </div>
+
+    <!-- ===== Loading ===== -->
+    <div id="loading-overlay" class="overlay loading-overlay">
+      <div class="loading-card">
+        <span class="wordmark">MIZZOU</span>
+        <h1 class="game-logo small"><span class="logo-l1">TIGER</span><span class="logo-l2">RUSH</span></h1>
+        <div class="load-bar"><i></i></div>
+        <p id="loading-status"></p>
+        <p id="loading-fact" class="loading-fact"></p>
+      </div>
+    </div>
+
+    <!-- ===== Finish ===== -->
+    <div id="finish-overlay" class="overlay hidden">
+      <div class="modal-card finish-card">
+        <div class="finish-head">
+          <div>
+            <div class="kicker-gold" data-i18n="finish.kicker"></div>
+            <h1 id="finish-title"></h1>
+          </div>
+          <div id="finish-record" class="record-badge hidden" data-i18n="finish.newRecord"></div>
+        </div>
+        <div class="finish-stats">
+          <div class="stat-box">
+            <span class="label" data-i18n="finish.total"></span>
+            <span id="finish-total" class="stat-val mono">00:00.00</span>
+          </div>
+          <div class="stat-box highlight">
+            <span id="finish-best-label" class="label"></span>
+            <span id="finish-best" class="stat-val mono">00:00.00</span>
+          </div>
+        </div>
+        <div id="finish-laps-list" class="laps-breakdown"></div>
+        <div class="finish-actions">
+          <button id="btn-restart" class="btn-gold" type="button"><span data-i18n="finish.again"></span> <kbd class="key-only">Enter</kbd></button>
+          <button id="btn-back-menu" class="btn-ghost" type="button" data-i18n="ui.chooseTrack"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Portrait prompt (touch devices) ===== -->
+    <div id="rotate-prompt" class="rotate-prompt">
+      <div class="rotate-phone" aria-hidden="true"><i></i></div>
+      <h2 data-i18n="rotate.title"></h2>
+      <p data-i18n="rotate.sub"></p>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

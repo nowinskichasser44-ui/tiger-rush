@@ -1,0 +1,278 @@
+# Tiger Rush 开发与验收记录（CHANGELOG）
+
+---
+
+## v0.5.1 手机性能、真机兼容与部署包
+
+> 基线：v0.5。目标：在没有真机的情况下，先把手机上最可能出问题的三件事做掉：帧率、系统行为、部署方式。
+
+### 一、性能（`src/merge.js`、`src/perf.js`）
+- **静态网格合并**：赛道、校园、Mizzou 布置、赛车车身里不会动的零件，在场景建好后、第一帧渲染前，按“材质 + 阴影设置 + 140 m 地图格”合并成一个网格。按地图格分组是为了保留视锥裁剪。会动的物体（信标、引道、虎爪印、礼花、观众、车轮、尾焰）用 `userData.noMerge` 排除，所有 InstancedMesh 本来就不动。
+- 渲染调用（1280×720，比赛开始 1.5 s，含阴影）：
+
+| 赛道 | v0.5 | v0.5.1 |
+|---|---|---|
+| rec | 174 | 96 |
+| quad | 252 | 107 |
+| lowry | 322 | 117 |
+| stadium | 203 | 92 |
+| downtown | 293 | 132 |
+| grand | 376 | 185 |
+
+- **动态分辨率**（仅“画质：自动”）：每 1.5 s 统计一次帧时间；低于约 48 FPS 就把像素比降 15 %（最低到预设的 60 %），连续 3 个窗口稳定在 57 FPS 以上再升 10 %。手动选高 / 中 / 低时不改动。自动化测试（`navigator.webdriver`）时关闭，保证截图和验收结果可重复。
+
+### 二、手机真机行为（`src/main.js`、`src/audio.js`、`index.html`、`src/style.css`）
+- 切到后台 / 锁屏：音频整体挂起（安卓 Chrome 默认会在后台继续播放），回来时恢复；iOS 来电后的 `interrupted` 状态在下一次触摸时恢复。
+- 音频解锁同时监听 pointerdown / touchstart / touchend / click / keydown（兼容老版 iOS）。
+- 安卓 Chrome：点选赛道时自动全屏并锁定横屏。iPhone Safari 没有网页全屏，改用“添加到主屏幕”：新增 `manifest.webmanifest`（全屏、横屏）和 `brand/icon-192.png`、`icon-512.png`、`apple-touch-icon.png`（金色虎爪）。
+- iOS 双指缩放屏蔽（`gesturestart`）。
+- WebGL 上下文丢失（手机内存紧张时会发生）：暂停比赛并提示，GPU 恢复后自动重新加载；提示文案 8 种语言（`ui.gfxReset`）。
+- 小屏适配：高度 ≤ 420 px 时小地图缩小；高度 ≤ 340 px（iPhone SE 一代、小屏安卓）时按钮、速度表、计时面板整体缩小。iPhone SE / iPhone 13 / Galaxy S9+ 横屏、按钮 L 档逐一检测，按钮与 HUD 零重叠。
+- 横幅文字 `text-wrap: balance`，中文长提示不再单字成行。
+
+### 三、部署（`vite.config.js`、`tools/build_single.mjs`）
+- 所有资源改为相对路径（`base: './'`），放在网站根目录、子目录、或直接双击打开都能用。
+- `npm run build:deploy` 生成 `deploy/tiger-rush/`，格式与之前的部署包一致：`index.html`（游戏全部内联：JS、CSS、字体、地图数据，约 1.7 MB）+ `source/`；旁边附 `manifest.webmanifest`、`brand/`、`audio/`（可选，放官方 Logo / 音乐的槽位）。
+- 已验证：本地双击打开、只上传一个 `index.html`、放在子目录 `/tr/` 下三种方式，iPhone 13 横屏完整流程（封面 → 选赛道 → 比赛）无页面错误。控制台只有 3 条 404：官方 Logo 和两首音乐槽位还空着，属预期。
+
+### 四、验收
+最终代码，无头 Chromium（SwiftShader，约 20 FPS，不代表真机）：
+
+| 赛道 | 自动驾驶 | 总时间 | 出界 | 逆行 | 控制台错误 | 走廊扫描 |
+|---|---|---|---|---|---|---|
+| rec | PASS | 65.25 s | 0 % | 0 s | 0 | PASS（0 阻挡） |
+| quad | PASS | 93.45 s | 0 % | 0 s | 0 | PASS（0 阻挡） |
+| lowry | PASS | 114.45 s | 0 % | 0 s | 0 | PASS（0 阻挡） |
+| stadium | PASS | 118.65 s | 0 % | 0 s | 0 | PASS（0 阻挡） |
+| downtown | PASS | 143.35 s | 0 % | 0 s | 0 | PASS（0 阻挡） |
+| grand | PASS | 85.05 s | 0 % | 0 s | 0 | PASS（0 阻挡） |
+
+圈速与 v0.5 相差 ≤ 0.7 s（合并网格不改变物理与碰撞）。`npm run test:i18n` PASS（156 键）。合并前后 quad / lowry / grand 截图逐一对比，画面一致。
+
+**仍需真机确认**：实际帧率与动态分辨率的降档点、iOS 音频解锁、安卓全屏与横屏锁定、“添加到主屏幕”后的启动效果。
+
+---
+
+## v0.5 产品化：Mizzou 身份、玩法说明、多语言、音效、多端适配
+
+> 基线：v0.4。依据试玩反馈：封面不知道玩什么、看不出 Mizzou、没有规则说明、中英混排、没有音效。已获官方授权。
+
+### 一、封面与流程（`index.html`、`src/ui.js`、`src/main.js`、`src/style.css`）
+- 新封面：MIZZOU 字标（官方 Logo 槽位 `public/brand/mizzou-logo.png`）+ TIGER RUSH 游戏标题 + 一句话说明玩法；背景是校园实时飞越镜头（小车沿 Quad Loop 自动行驶，三组机位轮换：Quad 环绕、侧面跟拍、从石柱群推向 Jesse Hall）。
+- 按钮：开始 / 玩法说明 / 设置；右下角轮播 6 条 Mizzou 校园小知识（1839 建校、石柱群、Tiger Walk、1911 首届返校节、1927 Rock M、M-I-Z / Z-O-U 口号）。
+- 流程：加载 → 封面 → 选赛道（可返回）→ 比赛；比赛中可暂停（继续 / 重开 / 玩法 / 设置 / 换赛道 / 回封面），失焦与切后台自动暂停。
+- 选赛道卡片：赛道标签、所在校区、时段标签（午后 / 秋日 / 黄昏 / 夜晚）、简介、圈数或单程、最佳成绩。
+
+### 二、玩法说明（四页，可在封面和暂停中打开）
+1. 目标：计时赛，跟着旋转的金色信标按顺序通过检查点；环形赛 2–3 圈，Grand Tour 从石柱群单程跑到 Faurot Field；最佳成绩存在本机。
+2. 操作：键盘表 + 触屏示意图（手机上只显示触屏页）。
+3. 漂移攒氮：三档（蓝 / 橙 / 粉）及对应加速；**提示：不必早松手，压住一个长弯漂移把氮气攒满，到下一段直道一次放完**。首次比赛 GO 后 2 秒也会弹出一次该提示。
+4. 校园规则：草地极速减半、撞楼会停；R / ↺ 复位与逆行提示；Quad 和 Downtown 第一圈的引道；Stadium 与 Grand Tour 的 Rock M 飞跃。
+
+### 三、多语言（`src/i18n/`、`tools/i18n_check.mjs`）
+- 8 种语言：English（默认）、简体中文、繁體中文、Español、Français、Deutsch、日本語、한국어；右上角语言菜单 + 设置页下拉。
+- 所有界面、HUD、横幅、完赛面板、赛道名 / 简介 / 检查点名都走 `t()`，同屏不再中英混排；切换语言即时生效（含比赛中的 HUD）。
+- `npm run test:i18n`：155 个键 × 8 种语言 + 6 条赛道检查点数量校验，PASS。
+
+### 四、音效（`src/audio.js`，全部实时合成）
+- 引擎（随速度与油门变化）、漂移轮胎声、氮气、草地颠簸、风声五个持续层。
+- 事件音：倒计时、GO、检查点、圈数、最后一圈（铜管 + M-I-Z / Z-O-U 呼喊）、完赛号角 + 观众、刷新纪录、漂移升档、漂移释放加速、氮气点火、起跳 / 落地、撞墙（按撞击力度）、复位、逆行、按钮点击。
+- 原创行进鼓乐风格音乐（菜单带旋律、比赛精简、暂停压低）；按时段的环境声。
+- 设置：总音量 / 音乐 / 音效 / 环境四条滑杆 + 静音；正版音乐槽位 `public/audio/menu-theme.mp3`、`race-theme.mp3`。
+
+### 五、赛道里的 Mizzou（`src/brand.js`、`src/car.js`、`src/world.js`）
+- 路灯旗（M / 虎爪 / 竖排 MIZZOU / 黑金条纹）、直道广告牌（MIZZOU、M-I-Z! Z-O-U!、GO TIGERS）、起终点拱门横幅与黑金气球柱、路面喷涂 MIZZOU。
+- 起终点及两个检查点的小看台，黑金白三色观众，靠近时挥手；铜虎雕像；第一圈引道金色虎爪印；完赛礼花。
+- 赛车：虎纹车头与侧箱、尾翼 MIZZOU 字样、车手头盔虎耳。
+- 所有布置经走廊、建筑、引道距离校验；看台和雕像有碰撞（`world.addBoxCollider`）。
+- Memorial Stadium 南端：原来一整块 74×18 m 灰色水泥盒子正对 Stadium Run 起点，改为 5 级阶梯看台（金黑座椅栏）+ 黑底金字 “MIZZOU · FAUROT FIELD · M-I-Z Z-O-U” 围板，记分牌移到顶层后排并提高贴图分辨率；占地范围不变。
+
+### 六、电脑与手机适配（`src/touch.js`、`src/settings.js`、`src/style.css`）
+- 触屏：多点触控，左右转向可滑动切换；油门 / 刹车 / 漂移 / 氮气（圆环显示存量）；默认自动油门；按钮 S / M / L 三档。
+- 横屏游玩，竖屏显示旋转提示；安全区（刘海屏）适配；矮屏（≤ 560 px 高）紧凑布局。
+- 画质：自动 / 高 / 中 / 低（像素比、阴影、抗锯齿），即时生效。
+- 已截图验证：1280×720 桌面；iPhone 13、Pixel 7 横屏（英 / 简中 / 日）；竖屏（韩）。
+
+### 七、验收
+无头 Chromium（SwiftShader 软件渲染，约 20 FPS，帧率不代表真机）：
+
+| 赛道 | 自动驾驶 | 总时间 | 出界 | 逆行 | 控制台错误 | 走廊扫描 |
+|---|---|---|---|---|---|---|
+| rec | PASS | 65.10 s（22.20 / 21.55 / 21.35） | 0 % | 0 s | 0 | PASS（0 阻挡） |
+| quad | PASS | 93.85 s（33.80 / 29.95 / 30.10，第一圈含引道） | 0 % | 0 s | 0 | PASS（0 阻挡） |
+| lowry | PASS | 114.35 s | 0 % | 0 s | 0 | PASS（0 阻挡） |
+| stadium | PASS | 118.30 s | 0.2 % | 0 s | 0 | PASS（0 阻挡） |
+| downtown | PASS | 142.90 s | 0 % | 0 s | 0 | PASS（0 阻挡） |
+| grand | PASS | 85.05 s（单程 8 个检查点） | 0.1 % | 0 s | 0 | PASS（0 阻挡） |
+
+其它：`npm run test:i18n` PASS；`vite build` 通过，生产包预览（德语）封面正常、无页面错误；桌面 1280×720 与 iPhone 13 / Pixel 7 横屏（英 / 简中 / 日 / 法）全流程截图无页面错误。
+
+---
+
+## v0.4 修复轮与验收记录
+
+> 基线：v0.3（6 赛道可玩版）及 `REVIEW_v0.3.md` 审核清单
+> 目标：根治建筑穿路与走廊穿模、重构 Memorial Union 哥特拱门与 Rock M 飞跃、优化地标观感并消除切换赛道时的 GPU 贴图泄漏。
+
+### 一、修复内容（P0 / P1 / P2）
+
+#### P0：必须修
+1. **通用赛道走廊多边形挖空与无墙校验（`src/world.js`、`src/track.js`、`src/props.js`、`tools/corridor_scan.cjs`、`package.json`）**
+   - 接入 `polygon-clipping` 多边形布尔减法：对所有与赛道走廊重叠的建筑底面多边形，先按逐帧实际宽度（`半宽 + 路缘 + 0.5 m`，弯道加宽处自动取加宽后宽度）挖掉赛道走廊，再拉伸生成建筑并**恢复剩余体块的正常碰撞**（移除了 `A.P. Green Chapel` 的跳过特例，彻底修复 `(404, 552)` 与 `(425, 528)` 穿墙）。
+   - 在 `src/track.js` 新增通用 `isBoxClearOfCorridor()` 走廊碰撞检测接口；所有地标道具（体育场东西看台、灯塔、记分牌、天桥桥墩、拱门墩、警示牌）均依据建筑数据或赛道帧推导位置并逐一校验，杜绝越界侵占路面（彻底修复体育场东侧 `(-166, -559)` 看台压路）。
+   - 仅保留离地 `≥ 5 m` 的架空结构跨过路面（MU 尖拱顶 `9.2 m`、CH-HSMB 天桥底面 `7.2 m`）。
+   - 将 `tools/corridor_scan.cjs` 纳入项目 `tools/` 目录，并在 `package.json` 新增脚本 `"test:corridor": "node tools/corridor_scan.cjs"`。
+2. **MU 弯道防撞墙数据化生成 & 消除 X 形交叉路缘（`src/track.js`、`src/props.js`）**
+   - 删除 `src/props.js` 中写死的 `barrierPts` 数组；在 `src/track.js` 的 `applyCornerTreatments()` / `buildTrackBarriers()` 中由 `track.frames` 曲率自动识别校园砖路急弯，沿弯道内侧偏移生成白金矮墙防撞栏。
+   - 在 `src/track.js` 的 `curb()` 中加入全帧走廊距离检测与二维线段自相交裁切（`segmentsIntersect2D`），彻底消除急弯处路缘折返形成的 X 形横跨路面现象。
+3. **Memorial Union 哥特式钟楼拱门重塑（`src/props.js`）**
+   - 依据建筑数据与赛道帧自动对齐，使用 `ExtrudeGeometry` 打造带尖拱门洞的哥特石拱通道（门洞净宽 `13.8 m`，双侧石墙完全位于走廊外，拱顶净高 `9.2 m ≥ 6 m`），门洞口配白石拱券线脚，上方接方形钟楼塔身、哥特柳叶窗、四面圆钟、城垛女儿墙与四角尖顶，删除原有脱离路面的绿色尖顶模型。
+4. **最佳成绩向下截断一致化（`src/hud.js`）**
+   - `saveBestRecord()` 改为向下截断至毫秒（`Math.floor(timeSec * 1000) / 1000`），`formatTime()` 同步按百分秒向下截断，确保 `localStorage` 存储值与 HUD/菜单显示值完全一致。
+
+#### P1：观感打磨
+5. **Rock M 南向草坡飞跃（`public/data/tracks.json`、`src/props.js`、`src/track.js`、`src/car.js`）**
+   - 在 Faurot Field 北端新建约 `8.5 m` 高、朝南面向球场的草坡，坡面平铺巨型白色石块正立大写 **"M"**（从球场与看台方向清晰可读）；赛道从坡顶中槽冲下进场，地面绘制白色起跳导引箭头，保留 `grand` 入场弯前减速警示牌。
+   - 在 `public/data/tracks.json` 仅新增 `jumps` 字段：`stadium`（`at_m: 1265, length_m: 48, height_m: 5.5`）与 `grand`（`at_m: 2033, length_m: 48, height_m: 5.5`），原有字段零改动。
+   - `src/car.js` 实现纯视觉抛物线腾空（车身 `y` 偏移、抬头/低头俯仰、落地轻微压缩、追尾镜头垂直跟随、腾空期间锁定转向，2D 平面物理与手感常量零改动）。
+6. **Ellis Library 门廊与高拱窗细化（`src/props.js`）**
+   - 6 根古典立柱与檐部、三角山花改用 `PALETTE.whiteTrim`，与石灰岩主墙形成清晰色差；按精确高度计算使檐部与山花底面严密压在柱头上（零缝隙）；高拱窗加装白色窗框、拱券眉饰、双竖向窗棂与横向格条。
+7. **Downtown 复古酒店夜间表现（`src/props.js`）**
+   - 酒店塔楼改用与周边建筑一致的 `wallMaterial('red_brick', isNight)` 亮窗贴图（配合世界坐标 UV，杜绝拉伸）；楼顶女儿墙前沿加装暖橙霓虹 `"GRAND HOTEL"` 招牌，东立面贴墙加装青色竖向霓虹灯箱。
+
+#### P2：小问题修复
+8. **修复切换赛道贴图泄漏（`src/style.js`、`src/track.js`、`src/props.js`、`src/main.js`）**
+   - 将 `leadInTexture` 与 `lampPoolTexture` 纳入 `src/style.js` 纹理缓存，`atmos.dispose()` 补充释放太阳阴影贴图（`sun.shadow.map` / `mapPass`），卸载赛道时统一释放场景材质/贴图并调用 `clearCachedResources()`。
+9. **菜单卡片标题字体修复（`src/style.css`）**
+   - 为 `<button>` 补充 `font-family: inherit`，并在 `.card-name` 显式指定 `'Saira Condensed'` 优先字体栈，确保菜单卡片英文标题正确渲染为 Saira Condensed。
+10. **版本号升级**：`package.json` 版本号更新为 `0.4.0`。
+
+---
+
+### 二、v0.4 验收证据
+
+#### 1. 走廊扫描验收（`node tools/corridor_scan.cjs all http://localhost:5173/`）
+退出码：`0`（6/6 全部 `PASS`，阻塞采样数均为 `0`）：
+```text
+rec       PASS  blocked samples: 0
+quad      PASS  blocked samples: 0
+lowry     PASS  blocked samples: 0
+stadium   PASS  blocked samples: 0
+downtown  PASS  blocked samples: 0
+grand     PASS  blocked samples: 0
+```
+
+#### 2. 6 条赛道自动驾驶验收（`node tools/autodrive.cjs <id> http://localhost:5173/`，未修改刹车逻辑）
+
+| 赛道 | 圈数 | 自动驾驶圈速（s） | 总时间（s） | 最高速（km/h） | 出界占比 | 逆行（s） | 控制台报错 | Draw Calls | 结果 |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---|
+| `rec` | 3 | 22.20 / 21.45 / 21.35 | 65.00 | 110 | 0.0% | 0 | 0 | 74 | **PASS** |
+| `quad` | 3 | 33.75 / 29.85 / 29.90 | 93.50 | 110 | 0.0% | 0 | 0 | 127 | **PASS** |
+| `lowry` | 3 | 38.65 / 37.90 / 37.95 | 114.50 | 110 | 0.0% | 0 | 0 | 222 | **PASS** |
+| `stadium` | 2 | 59.15 / 59.20 | 118.35 | 110 | 0.0% | 0 | 0 | 108 | **PASS** |
+| `downtown` | 3 | 51.45 / 46.25 / 45.90 | 143.60 | 110 | 0.0% | 0 | 0 | 167 | **PASS** |
+| `grand` | 1 | 85.25 | 85.25 | 110 | 1.5% | 0 | 0 | 231 | **PASS** |
+
+#### 3. 最佳成绩截断验证（`85.0996 s`）
+- `saveBestRecord('grand', 85.0996)` 写入 `localStorage`：`85.099`
+- `formatTime(85.0996)` 显示：`01:25.09`
+- `formatTime(85.099)` 与刷新页面后菜单卡片显示：`01:25.09`（完全一致）
+
+#### 4. 12 次连续切换赛道贴图泄漏检查（`renderer.info.memory.textures`）
+- 首次加载 `quad`：`textures = 12`，`geometries = 104`
+- 连续切换 12 次（`rec → lowry → stadium → downtown → grand → quad` 循环两轮）：
+  - 第 1–6 次：`rec (9)` → `lowry (11)` → `stadium (11)` → `downtown (17)` → `grand (16)` → `quad (12)`
+  - 第 7–12 次：`rec (9)` → `lowry (11)` → `stadium (11)` → `downtown (17)` → `grand (16)` → `quad (12)`
+- 第 12 次切回 `quad`：`textures = 12`（**差值 `0`**，满足 ±2 要求），`geometries = 104`（差值 `0`）。
+
+#### 5. Rock M 抛物线腾空与菜单字体检查
+- Rock M 飞跃中点检测：`isAirborne = true`，`jumpY = 5.03 m`，腾空期间转向角变化 `headingDeltaWhileAirborne = 0`。
+- 菜单 `.card-name` 计算样式：`fontFamily = "Saira Condensed", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif`。
+
+#### 6. 6 张修复点驾驶视角截图（`docs/style-refs/`）
+- `docs/style-refs/fix_mu_arch.png`：Lowry 驶入 Memorial Union 哥特尖拱门洞（无穿墙、拱顶净空充足）
+- `docs/style-refs/fix_mu_turn.png`：MU 拱门后右急弯（建筑挖空、由赛道生成的白金内侧防撞墙、无 X 形路缘）
+- `docs/style-refs/fix_stadium_stand.png`：Stadium 东侧弯道（看台与路缘完全分离、无压路）
+- `docs/style-refs/fix_rock_m.png`：Rock M 起跳坡道槽口、金色起跳标柱与 Faurot Field 记分牌
+- `docs/style-refs/fix_ellis.png`：Ellis Library 白色门廊柱列、零缝隙三角山花与带白框窗棂的高拱窗
+- `docs/style-refs/fix_hotel_night.png`：Downtown 夜间酒店亮窗砖楼、楼顶 `"GRAND HOTEL"` 招牌与东立面青色竖向灯箱
+
+---
+
+## v0.3 开发与验收记录
+
+> 基线：v0.2（Quad Loop 风格定调与数据版）
+> 目标：6 条赛道全部可玩、风格统一、通过 Playwright 自动驾驶验收与性能预算检查。
+
+### 一、核心架构与系统改动
+
+### 1. 赛道与比赛逻辑通用化（`src/track.js`、`src/main.js`、`tools/autodrive.cjs`）
+- **三种赛道模式全自动驱动（零硬编码赛道坐标特判）**：
+  - **带第一圈引道的环形赛**（`quad`、`downtown`）：`game_lead_in` 生成引道条带，按 `lead_merge_gap_m` 自动判定并入方向断开对应侧路缘与护栏；`highlights[0]` 为引道起点（仅第一圈生效），`highlights[1]` 为起终点龙门。
+  - **标准环形赛**（`rec`、`lowry`、`stadium`）：从 `game_centerline[0]` 起跑格发车，`highlights[0]` 为起终点龙门，按顺序过完所有检查点回到起终点计一圈。
+  - **单程点对点赛**（`grand`，`type: "point_to_point"`）：非闭合曲线与路面、路缘、最近帧查找及逆行检测全面支持开放线段；不计圈，过最后一个检查点冲线完赛。
+- **动态文案**：顶部横幅（发车提示、进入主赛道、检查点名）全部由每条赛道的 `highlights[].title` 与 `laps` 驱动，去除写死的 Quad 文案。
+- **城市急弯缓冲带**：按局部曲率自动识别柏油路急弯（转弯半径约 9–11 m），弯外侧平滑加宽 **+3.0 m** 并加装红白防护栏与碰撞边界（避开引道汇入区）。
+- **验收脚本升级**：`tools/autodrive.cjs` 改为支持非闭合点对点赛道（前瞻索引按 `isClosed` 决定回绕或截断），并增强连续急弯前瞻减速逻辑，维持原有全部 PASS 判定门槛不变。
+
+### 2. 6 赛道选关界面与本地成绩持久化（`index.html`、`src/style.css`、`src/hud.js`）
+- 开场展示 6 张黑金记分牌风格赛道卡片（`Saira Condensed` 斜体、4 px 圆角、金色粗顶边），含中文名、片区、时段标签、长度（`game_length_m`）、圈数/单程、难度点、简介、Canvas 实时绘制的赛道缩略图，以及 `localStorage`（`tiger_rush_best_v2`）保存的历史最佳圈速/单程成绩。
+- 保留 `?track=<id>` URL 直达参数；完赛界面新增“返回选赛道”按钮，赛中左上角也提供“选赛道”按钮（及 `Esc` 快捷键）；切换赛道时完整释放旧场景几何体与光源。
+
+### 3. 时段与季节氛围变体（`src/style.js`、`src/props.js`、`docs/STYLE.md`）
+- `setupAtmosphere(scene, renderer, preset)` 支持 4 套预设：
+  - `afternoon`（`rec`、`quad`、`stadium`）：金色午后默认预设（`quad`/`rec` 春季含粉色紫荆）。
+  - `autumn_afternoon`（`lowry`）：秋日午后，树冠切换为 `PALETTE.autumnLeaves`（`#C8742C` / `#D9A441` / `#A8432B` / `#6F8A3A`），关闭紫荆。
+  - `dusk`（`grand`）：低角度西方夕阳（12°）、蓝橙黄昏天空与雾效、路灯亮起。
+  - `night`（`downtown`）：夜空与月光、4×4 夜间立面贴图（约 40% 窗户亮暖黄自发光）、路缘与检查点加 0.3 自发光、车头灯与自拟霓虹招牌（`GRAND HOTEL`）。
+- **夜间/黄昏性能优化**：路灯采用 **4 盏动态池化 `PointLight`** 实时跟随玩家周围最近的 4 盏路灯 + 1 个 `InstancedMesh` 地面暖色光晕层，在保证夜间光照氛围的同时大幅降低片元着色开销。
+- 所有新增颜色均已登记至 `src/style.js` 的 `PALETTE` 并同步更新 `docs/STYLE.md` §2 调色板表。
+
+### 4. 地标建筑与特殊路段（`src/props.js`、`src/world.js`）
+- **教学关 · MizzouRec（`rec`）**：MizzouRec 浅色石灰岩山墙 + 绿色金属坡屋顶 + 北面拱形玻璃入口与雨棚。
+- **赛道 1 · Quad Loop（`quad`）**：沿用并保留 Jesse Hall 穹顶与门廊、The Columns 六柱、Quad 链栏与紫荆树。
+- **赛道 2 · Lowry Mall（`lowry`）**：
+  - **Memorial Union 拱门**：将 `Memorial Union Tower` 与 `A.P. Green Chapel` 移出静态实体碰撞并替换为可穿过的哥特式钟楼拱门与庭院拱肋，内侧急弯加装平滑防撞墙，不改变原有赛道线。
+  - **Ellis Library**：北立面高拱窗、三角楣柱廊门廊、石阶与多球形校园路灯。
+  - **Speakers Circle**：起跑处的圆形石质广场。
+- **赛道 3 · Stadium Run（`stadium`）**：移除体育场看台实体阻挡，重建开放式东西看台、Faurot Field 球场码线与黑金端区、北端白色石块 **Rock M** 山坡与坡顶标柱、南端区大楼与巨型黑金记分牌（虚构赛事文字，无真实赞助商）、4 座高耸球场灯塔。
+- **赛道 4 · Downtown Nights（`downtown`）**：
+  - 保留 `(125, 1388)` 与 `(302, 1384)` 两处约 9 m 半径直角弯，自动加宽弯外侧 +3 m 并配防护栏。
+  - **Boone County Courthouse**：门前经典石柱排与屋顶钟楼穹顶。
+  - **Hotel 夜间段**：复古砖楼塔体 + 自拟文字发光招牌（`GRAND HOTEL`）与垂直灯箱。
+- **大奖赛 · Grand Tour（`grand`）**：沿途自动加载全部校园地标；`CH-HSMB Skybridge` 改为 7.2 m 架空玻璃天桥（无碰撞，车从桥下穿过）；Rock M 入场 7 m 急弯坡顶前放置红白减速警示牌。
+- **远景地标**：保留电厂双烟囱与 Jesse Hall 穹顶，新增校园东侧**白色水塔**。
+
+### 5. P1 性能优化与细节打磨
+- **建筑按材质合并**：使用 `BufferGeometryUtils.mergeGeometries` 将建筑屋顶与立面按材质分桶合并，246–256 栋建筑仅占约 9 个 draw call；全部 6 条赛道 draw call 均控制在 **74–230**（远低于 400 预算）。DEV 模式左上角 FPS 旁实时显示 `renderer.info.render.calls`（`DC`）。
+- **路缘斜纹**：`curbTexture()` 生成黄黑斜纹路缘，夜间带金色自发光。
+- **楼高估算**：缺失 `height_m` 时优先按 `floors × 3.8 m` 估算（覆盖 21 栋建筑），再回退 10 m。
+- **碰撞防卡墙**：建筑与护栏碰撞增加温和弹性回弹（1.25× 法向抵消 + 最小推出速度），避免车辆贴墙卡死。
+
+---
+
+## 二、6 条赛道验收结果（Playwright 自动驾驶 + 菜单/截图验证）
+
+全部 6 条赛道均使用 `node tools/autodrive.cjs <id> http://localhost:5173/` 逐一跑完全程，**6/6 全部输出 PASS**：
+
+| 赛道 | 模式 / 时段 | 圈数 | 自动驾驶圈速（s） | 总时间（s） | 最高速（km/h） | 出界占比 | 逆行（s） | 报错 | Draw Calls | 结果 |
+|---|---|---:|---|---:|---:|---:|---:|---:|---:|---|
+| `rec` | 环形 / 午后 | 3 | 22.15 / 21.50 / 21.45 | 65.10 | 110 | 0.0% | 0 | 0 | 74 | **PASS** |
+| `quad` | 环形+引道 / 春日午后 | 3 | 34.15 / 29.75 / 29.85 | 93.75 | 110 | 0.8% | 0 | 0 | 117 | **PASS** |
+| `lowry` | 环形 / 秋日午后 | 3 | 38.65 / 38.05 / 38.15 | 114.85 | 110 | 0.0% | 0 | 0 | 167 | **PASS** |
+| `stadium` | 环形 / 午后 | 2 | 58.73 / 59.21 | 117.94 | 110 | 0.0% | 0 | 0 | 108 | **PASS** |
+| `downtown` | 环形+引道 / 夜间 | 3 | 51.60 / 46.25 / 46.15 | 144.00 | 110 | 0.0% | 0 | 0 | 159 | **PASS** |
+| `grand` | 单程 / 黄昏 | 1 | 85.40 | 85.40 | 110 | 1.2% | 0 | 0 | 230 | **PASS** |
+
+**菜单、持久化与截图验收**：
+- 选赛道菜单成功渲染全部 6 张卡片，支持进入赛道与返回菜单，刷新页面后 `localStorage` 最佳成绩保持正确，控制台 0 报错。
+- 6 张发车视角截图已保存至 `docs/style-refs/track_<id>.png`（`track_rec.png`、`track_quad.png`、`track_lowry.png`、`track_stadium.png`、`track_downtown.png`、`track_grand.png`）。
+- 生产构建 `npm run build` 0 报错通过。
+
+---
+
+## 三、剩余已知问题与后续建议
+
+1. **Rock M 坡道为视觉坡面与平地物理**：当前车辆物理为 2D 平面（`y = 0`），Rock M 两侧山坡与白石 M 为 3D 景观表现，尚未加入真正的 3D 高度起伏与腾空抛物线物理（可留待后续物理升级阶段实现）。
+2. **校园传统特色机制尚未接入**：如 Lowry 的 Ellis 图书馆静音区、Student Center 定时升降栏杆、Memorial Union 拱门致敬奖励及记分牌实时名次刷新属于下一阶段玩法/道具与 AI 系统范畴。
+3. **无头软件渲染帧率说明**：Playwright 无头模式使用 SwiftShader CPU 渲染，帧率约 15–55 FPS（夜间点光场景较重），不代表真实 GPU 性能；已通过建筑材质合并与 4 点光动态池化将全部赛道 draw call 压至 ≤ 230。

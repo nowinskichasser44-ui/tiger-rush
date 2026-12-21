@@ -1,0 +1,67 @@
+// Persistent player settings (audio, graphics, touch). Stored in localStorage.
+const KEY = 'tiger_rush_settings_v1';
+
+export const isTouchDevice =
+  typeof window !== 'undefined' &&
+  (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window || navigator.maxTouchPoints > 1);
+
+const DEFAULTS = {
+  master: 80,
+  music: 55,
+  sfx: 85,
+  ambience: 60,
+  muted: false,
+  quality: 'auto', // auto | high | medium | low
+  autoAccel: true,
+  touchSize: 'm',
+  seenDriftTip: false
+};
+
+let data = { ...DEFAULTS };
+try {
+  const raw = localStorage.getItem(KEY);
+  if (raw) data = { ...DEFAULTS, ...JSON.parse(raw) };
+} catch {
+  /* ignore */
+}
+
+const listeners = new Set();
+
+export const settings = {
+  get(k) {
+    return data[k];
+  },
+  set(k, v) {
+    if (data[k] === v) return;
+    data[k] = v;
+    try {
+      localStorage.setItem(KEY, JSON.stringify(data));
+    } catch {
+      /* ignore */
+    }
+    for (const fn of listeners) fn(k, v);
+  },
+  all() {
+    return { ...data };
+  },
+  onChange(fn) {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  }
+};
+
+/**
+ * Resolve the quality preset into renderer numbers.
+ * auto = high on desktop, medium on phones/tablets.
+ */
+export function resolveQuality() {
+  let q = data.quality;
+  if (q === 'auto') {
+    const small = Math.min(window.innerWidth, window.innerHeight) < 600;
+    q = isTouchDevice || small ? 'medium' : 'high';
+  }
+  const dpr = window.devicePixelRatio || 1;
+  if (q === 'high') return { name: q, pixelRatio: Math.min(dpr, 2), shadows: true, shadowSize: 2048, antialias: true };
+  if (q === 'medium') return { name: q, pixelRatio: Math.min(dpr, 1.5), shadows: true, shadowSize: 1024, antialias: true };
+  return { name: q, pixelRatio: Math.min(dpr, 1), shadows: false, shadowSize: 512, antialias: false };
+}
