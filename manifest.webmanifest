@@ -1,0 +1,15 @@
+{
+  "name": "Tiger Rush · Mizzou Campus Grand Prix",
+  "short_name": "Tiger Rush",
+  "description": "Kart racing on the real University of Missouri campus.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#111215",
+  "theme_color": "#111215",
+  "icons": [
+    { "src": "brand/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "brand/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
