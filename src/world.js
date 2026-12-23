@@ -11,17 +11,16 @@ import {
   closestPointOnSegment2D,
   toWorld
 } from './geo.js';
-import { PALETTE, mat, wallMaterial, roofMaterial, solid, lawnTexture } from './style.js';
+import { PALETTE, mat, solid, lawnTexture } from './style.js';
 import {
   buildTrees,
+  buildTreeline,
   buildLampposts,
   buildChainFence,
   buildTheColumns,
   buildJesseAccents,
   buildSmokestacks,
   buildWaterTower,
-  buildMizzouRecAccents,
-  buildEllisLibraryAccents,
   buildMemorialUnionArch,
   buildSpeakersCircle,
   buildMemorialStadium,
@@ -29,9 +28,11 @@ import {
   buildCourthouseAccents,
   buildHotelNeonSign
 } from './props.js';
+import { createBuildingBuckets, addBuilding, hash01 } from './buildings.js';
+import { createArchitecture, massingFor } from './architecture.js';
+import { buildSite } from './site.js';
 
 const BBOX_PADDING_M = 170;
-const DEFAULT_HEIGHT = 10;
 const FLOOR_HEIGHT_M = 3.8;
 const MIN_CLIPPED_AREA_M2 = 6.0;
 
@@ -98,42 +99,6 @@ function flatRibbons(lines, width, y) {
   return g;
 }
 
-function splitExtrudeByMaterial(extrudeGeo) {
-  const nonIndexed = extrudeGeo.index ? extrudeGeo.toNonIndexed() : extrudeGeo;
-  const posAttr = nonIndexed.getAttribute('position');
-  const normAttr = nonIndexed.getAttribute('normal');
-  const uvAttr = nonIndexed.getAttribute('uv');
-
-  const out = [
-    { pos: [], norm: [], uv: [] },
-    { pos: [], norm: [], uv: [] }
-  ];
-
-  for (const grp of nonIndexed.groups) {
-    const bucket = out[grp.materialIndex === 0 ? 0 : 1];
-    const end = grp.start + grp.count;
-    for (let i = grp.start; i < end; i++) {
-      bucket.pos.push(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
-      bucket.norm.push(normAttr.getX(i), normAttr.getY(i), normAttr.getZ(i));
-      bucket.uv.push(uvAttr.getX(i), uvAttr.getY(i));
-    }
-  }
-
-  return out.map((b) => {
-    if (!b.pos.length) return null;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(b.norm, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
-    return g;
-  });
-}
-
-function fillerKind(name, cx, cy) {
-  const h = Math.abs(Math.sin(cx * 12.9898 + cy * 78.233 + (name ? name.length : 0)) * 43758.5453) % 1;
-  return h < 0.55 ? 'filler_brick' : h < 0.85 ? 'filler_stone' : 'filler_grey';
-}
-
 /**
  * Universally subtract intersecting track corridor quads from a building polygon
  * using polygon-clipping. Returns an array of clean polygon ring sets.
@@ -175,8 +140,10 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   const cx = (bbox.minX + bbox.maxX) / 2;
   const cy = (bbox.minY + bbox.maxY) / 2;
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(3200, 3200),
-    solid(PALETTE.groundGrass, { roughness: 1 })
+    // finely divided + pushed back in depth: two 3 km triangles lose enough depth precision to
+    // swallow the road surface 13 cm above them
+    new THREE.PlaneGeometry(3200, 3200, 40, 40),
+    solid(PALETTE.groundGrass, { roughness: 1, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 8 })
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(cx, -0.05, -cy);
@@ -260,8 +227,9 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   // 4. Buildings: universally carve track corridor out of overlapping footprints,
   //    then extrude & restore full collision on the remaining geometry!
   const colliders = [];
-  const roofBuckets = new Map();
-  const wallBuckets = new Map();
+  const buckets = createBuildingBuckets();
+  const architecture = createArchitecture(buckets, track, { isNight, preset });
+  const zone = trackData.id === 'downtown' ? 'downtown' : 'campus';
   let buildingCount = 0;
 
   const landmarks = {
@@ -282,7 +250,7 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
     const p = f.properties || {};
     const name = p.name || '';
     const floors = p.floors || p.num_floors || 0;
-    const height = p.height_m > 0 ? p.height_m : floors > 0 ? floors * FLOOR_HEIGHT_M : DEFAULT_HEIGHT;
+    let height = p.height_m > 0 ? p.height_m : floors > 0 ? floors * FLOOR_HEIGHT_M : 0;
 
     for (const rings of getPolygonRings(f.geometry)) {
       const b = computeBBox(rings[0]);
@@ -298,24 +266,24 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
 
       if (SKIP_RAW_EXTRUDE.has(name)) continue;
 
-      const kind = p.style || fillerKind(name, (b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2);
+      // unknown heights: 2–5 floors by a stable hash so neighbouring blocks differ
+      const bh = height || FLOOR_HEIGHT_M * (2 + Math.floor(hash01((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, 3) * 3.99));
+      const plan = massingFor(name, (b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, zone);
       const clippedPolys = carveBuildingCorridor(rings, b, corridorQuads);
 
       for (const polyRings of clippedPolys) {
-        const shape = ringsToShape(polyRings);
-        if (!shape) continue;
-        const geo = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
-        geo.rotateX(-Math.PI / 2);
-        const [roofGeo, wallGeo] = splitExtrudeByMaterial(geo);
-        geo.dispose();
-        if (roofGeo) {
-          if (!roofBuckets.has(kind)) roofBuckets.set(kind, []);
-          roofBuckets.get(kind).push(roofGeo);
-        }
-        if (wallGeo) {
-          if (!wallBuckets.has(kind)) wallBuckets.set(kind, []);
-          wallBuckets.get(kind).push(wallGeo);
-        }
+        if (!polyRings?.length || polyRings[0].length < 4) continue;
+        const built = addBuilding(buckets, polyRings, {
+          height: plan.height || bh,
+          facade: plan.facade,
+          name,
+          style: p.style,
+          zone: /hospital|medical|clinical|patient|health/i.test(name) ? 'medical' : zone,
+          isNight,
+          roof: name === 'Jesse Hall' ? { type: 'hip', eave: 14.6, h: 4.2, facade: 'brick_arched', color: 'slate' } : plan.roof || null
+        });
+        architecture.dress(polyRings, plan, built);
+        if (name === 'Jesse Hall' && built) landmarks.jesse.ridge = built.ridge;
         buildingCount++;
 
         // Restore normal collision on the remaining carved building footprint
@@ -343,24 +311,7 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
     }
   }
 
-  for (const [kind, geos] of roofBuckets.entries()) {
-    const merged = mergeGeometries(geos, false);
-    geos.forEach((g) => g.dispose());
-    const mesh = new THREE.Mesh(merged, roofMaterial(kind));
-    mesh.name = `BuildingsRoof:${kind}`;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-  }
-  for (const [kind, geos] of wallBuckets.entries()) {
-    const merged = mergeGeometries(geos, false);
-    geos.forEach((g) => g.dispose());
-    const mesh = new THREE.Mesh(merged, wallMaterial(kind, isNight));
-    mesh.name = `BuildingsWall:${kind}`;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-  }
+  buckets.build(group, 'Buildings');
 
   // 5. Data-driven track barriers (outer sharp asphalt corners + inner tight brick bends)
   if (track.barrierEdges?.length) {
@@ -385,7 +336,7 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   // 6. Landmarks (corridor-safe, bbox-driven)
   if (landmarks.jesse) {
     const { b, height } = landmarks.jesse;
-    group.add(buildJesseAccents((b.minX + b.maxX) / 2, -(b.minY + b.maxY) / 2, height, -b.maxY));
+    group.add(buildJesseAccents((b.minX + b.maxX) / 2, -(b.minY + b.maxY) / 2, (landmarks.jesse.ridge || height) - 0.6, -b.maxY));
   }
 
   if (bbox.minX <= 120 && bbox.maxX >= 92 && bbox.minY <= 720 && bbox.maxY >= 695) {
@@ -407,14 +358,6 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
         mapRings: [[[93, 710.5], [119, 710.5], [119, 705.5], [93, 705.5]]]
       });
     }
-  }
-
-  if (landmarks.mizzouRec) {
-    group.add(buildMizzouRecAccents(landmarks.mizzouRec.b, landmarks.mizzouRec.height));
-  }
-
-  if (landmarks.ellis) {
-    group.add(buildEllisLibraryAccents(landmarks.ellis.b, landmarks.ellis.height, preset));
   }
 
   if (landmarks.muTower) {
@@ -458,10 +401,44 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
     if (kept.length > 3) group.add(buildChainFence(kept));
   }
 
-  // 7. Trees on lawns, strictly clear of track, buildings, and stadium bowl
   let seed = 4242;
   const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-  const treePts = [];
+  // Landmark anchor points (world x/z) — used for see-through railings and sightline checks
+  const landmarkPoints = [];
+  // r: radius of the landmark itself (sightlines end there); railR: walls within this radius
+  // that face the landmark become see-through railings
+  const addLm = (name, b, r, railR = 0) =>
+    b && landmarkPoints.push({ name, x: (b.minX + b.maxX) / 2, z: -(b.minY + b.maxY) / 2, r, railR });
+  addLm('jesse', landmarks.jesse?.b, 60, 75);
+  addLm('ellis', landmarks.ellis?.b, 65, 45);
+  addLm('muTower', landmarks.muTower?.b, 15, 40);
+  addLm('rec', landmarks.mizzouRec?.b, 90);
+  addLm('stadium', landmarks.stadiumBBox, 110);
+  addLm('courthouse', landmarks.courthouse?.b, 25);
+  addLm('hotel', landmarks.hotel?.b, 15);
+  if (bbox.minX <= 120 && bbox.maxX >= 92 && bbox.minY <= 720 && bbox.maxY >= 695) {
+    const c = toWorld(106, 708);
+    landmarkPoints.push({ name: 'columns', x: c.x, z: c.z, r: 16, railR: 120 });
+  }
+
+  // Sightlines: no tree may stand between the track and a landmark it should show
+  const sightSegs = [];
+  for (const lm of landmarkPoints) {
+    track.frames.forEach((f, i) => {
+      if (i % 4) return;
+      const d = Math.hypot(f.pos.x - lm.x, f.pos.z - lm.z);
+      if (d < 420) sightSegs.push([f.pos.x, f.pos.z, lm.x, lm.z, lm.r]);
+    });
+  }
+  const inSightline = (x, z) => {
+    for (const [ax, az, bx, bz, rr] of sightSegs) {
+      const r = closestPointOnSegment2D(x, z, ax, az, bx, bz);
+      const dd = Math.hypot(bx - r.cx, bz - r.cy);
+      if (dd < rr) continue; // at the landmark itself
+      if (r.distSq < 36) return true;
+    }
+    return false;
+  };
   const insideAny = (list, mx, my, pad = 0) =>
     list.some(
       (g) =>
@@ -471,22 +448,7 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
         my <= g.bbox.maxY + pad &&
         pointInPolygonRings(mx, my, g.rings)
     );
-  for (let i = 0; i < 3200 && treePts.length < 300; i++) {
-    const mx = bbox.minX + rand() * (bbox.maxX - bbox.minX);
-    const my = bbox.minY + rand() * (bbox.maxY - bbox.minY);
-    if (mx > 72 && mx < 140 && my > 625 && my < 790) continue;
-    if (mx > -400 && mx < -150 && my > -620 && my < -305) continue;
-    if (!insideAny(grassPolygons, mx, my)) continue;
-    if (insideAny(pavedPolygons, mx, my)) continue;
-    if (track.getNearestTrackFrame(mx, -my).dist < 10.5) continue;
-    if (colliders.some((c) => mx > c.minX - 4 && mx < c.maxX + 4 && -my > c.minZ - 4 && -my < c.maxZ + 4)) continue;
-    if (treePts.some((t) => Math.hypot(t.x - mx, t.z + my) < 7.5)) continue;
-    treePts.push({ x: mx, z: -my });
-  }
-  const redbudShare = trackData.season === 'spring' && !isAutumn ? 0.2 : 0;
-  group.add(buildTrees(treePts, 99, redbudShare, isAutumn));
-
-  // 8. Lampposts along both sides of the track (strictly clear of corridor & buildings)
+  // 7. Lampposts along both sides of the track (strictly clear of corridor & buildings)
   const lamps = [];
   const step = Math.max(1, Math.round(26 / (track.totalLength / track.frames.length)));
   track.frames.forEach((f, i) => {
@@ -503,6 +465,74 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   });
   const lampGroup = buildLampposts(lamps, preset);
   group.add(lampGroup);
+
+  /** Plants and furnishes the free ground. Called after the race dressing, so nothing overlaps it. */
+  function furnish() {
+  // 8. Everything people bring to campus: tailgates, gardens, terraces, flower beds
+  const site = buildSite({
+    track,
+    clearOfBuildings: (x, z, hx, hz, pad) => isClearOfBuildings(x, z, hx, hz, pad),
+    isPaved: (x, z) => insideAny(pavedPolygons, x, -z),
+    inSightline,
+    trees: lamps,
+    zone: trackData.id
+  });
+  group.add(site);
+
+  // 9. Trees take what is left
+  const treePts = [];
+  const nearStreet = (x, my) => streets.some((ls) => {
+    for (let i = 0; i < ls.length - 1; i++) {
+      const a = ls[i], b = ls[i + 1];
+      if (Math.min(a[0], b[0]) - 7 > x || Math.max(a[0], b[0]) + 7 < x || Math.min(a[1], b[1]) - 7 > my || Math.max(a[1], b[1]) + 7 < my) continue;
+      if (closestPointOnSegment2D(x, my, a[0], a[1], b[0], b[1]).distSq < 49) return true;
+    }
+    return false;
+  });
+  const inSite = (x, z) => site.userData.used.some((u) => Math.hypot(u.x - x, u.z - z) < u.r);
+  const inBowl = (x, my) => x > -365 && x < -185 && my > -690 && my < -305; // Faurot Field and its south stand
+  const plantable = (x, my) => !inSite(x, -my) && !inBowl(x, my) && (insideAny(grassPolygons, x, my) || (zone !== 'downtown' && !nearStreet(x, my)));
+  for (let i = 0; i < 3200 && treePts.length < 340; i++) {
+    const mx = bbox.minX + rand() * (bbox.maxX - bbox.minX);
+    const my = bbox.minY + rand() * (bbox.maxY - bbox.minY);
+    if (mx > 72 && mx < 140 && my > 625 && my < 790) continue;
+    if (mx > -400 && mx < -150 && my > -620 && my < -305) continue;
+    if (!plantable(mx, my)) continue;
+    if (insideAny(pavedPolygons, mx, my)) continue;
+    if (track.getNearestTrackFrame(mx, -my).dist < 10.5) continue;
+    if (colliders.some((c) => mx > c.minX - 4 && mx < c.maxX + 4 && -my > c.minZ - 4 && -my < c.maxZ + 4)) continue;
+    if (treePts.some((t) => Math.hypot(t.x - mx, t.z + my) < 7.5)) continue;
+    if (inSightline(mx, -my)) continue;
+    treePts.push({ x: mx, z: -my });
+  }
+  // Avenue trees: a loose row on the outside of the walls, like the old elms around the Quad
+  const nF = track.frames.length;
+  for (let i = 0; i < nF; i += 7) {
+    const f = track.frames[i];
+    if (f.surface === 'turf') continue; // never on Faurot Field or the Quad lawn
+    for (const side of [-1, 1]) {
+      if (hash01(i, side, 5) < 0.35) continue;
+      const edge = side < 0 ? -f.leftOffset : f.rightOffset;
+      const off = edge + 6.5 + hash01(side, i) * 3;
+      const x = f.pos.x + f.right.x * off * side, z = f.pos.z + f.right.z * off * side;
+      const my = -z;
+      if (track.getNearestTrackFrame(x, z).dist < edge + 4.5) continue;
+      if (!plantable(x, my) || insideAny(pavedPolygons, x, my)) continue;
+      if (colliders.some((c) => x > c.minX - 4 && x < c.maxX + 4 && z > c.minZ - 4 && z < c.maxZ + 4)) continue;
+      if (treePts.some((t) => Math.hypot(t.x - x, t.z - z) < 7)) continue;
+      if (inSightline(x, z)) continue;
+      treePts.push({ x, z });
+    }
+  }
+  const redbudShare = trackData.season === 'spring' && !isAutumn ? 0.2 : 0;
+  group.add(buildTrees(treePts, 99, redbudShare, isAutumn));
+
+  group.add(buildTreeline(bbox, isAutumn, (x, z, w) =>
+    !isClearOfBuildings(x, z, w, w, 0) ||
+    track.getNearestTrackFrame(x, z).dist < w + 60 ||
+    sightSegs.some(([ax, az, bx, bz]) => closestPointOnSegment2D(x, z, ax, az, bx, bz).distSq < w * w)));
+
+  }
 
   scene.add(group);
 
@@ -565,7 +595,9 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   }
 
   return {
+    furnish,
     worldGroup: group,
+    landmarkPoints,
     paddedBBox: bbox,
     lampPoints: lamps,
     colliders,

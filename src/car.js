@@ -2,30 +2,37 @@ import * as THREE from 'three';
 import { mergeStaticMeshes } from './merge.js';
 import { PALETTE } from './style.js';
 
-const BASE_MAX_SPEED = 30.5;        // ~110 km/h top speed on track (STYLE.md §8 — DO NOT CHANGE)
-const BOOST_EXTRA_SPEED = 8.5;      // ~140 km/h with nitro
+export const BASE_MAX_SPEED = 30.5;        // ~110 km/h top speed on track (STYLE.md §8 — DO NOT CHANGE)
+export const BOOST_EXTRA_SPEED = 8.5;      // ~140 km/h with nitro
 const REVERSE_MAX_SPEED = 11.0;
 const ACCEL = 22.0;
 const BOOST_ACCEL = 38.0;
 const BRAKE_DECEL = 34.0;
 const COAST_DECEL = 9.5;
-const STEER_RATE = 2.15;            // rad/s base turn rate
-const CAR_RADIUS = 1.45;
+export const STEER_RATE = 2.15;            // rad/s base turn rate
+export const CAR_RADIUS = 1.45;
 
 // Drift thresholds (seconds)
 const DRIFT_T1 = 0.55;
 const DRIFT_T2 = 1.25;
 const DRIFT_T3 = 2.10;
 
-function kartTexture(kind) {
+/** Liveries: player gold tiger stripes; rivals stay inside the black & gold Mizzou palette. */
+export const LIVERIES = {
+  player: { stripeBg: '#f1b82d', stripeFg: '#121212', body: 0x17181b, accent: 0xf1b82d, helmetEars: 0xf1b82d },
+  white: { stripeBg: '#f3efe6', stripeFg: '#f1b82d', body: 0x2a2b2f, accent: 0xf1b82d, helmetEars: 0xf3efe6 },
+  shadow: { stripeBg: '#4a4d54', stripeFg: '#121212', body: 0x111214, accent: 0xc9ccd2, helmetEars: 0xf1b82d }
+};
+
+function kartTexture(kind, lv = LIVERIES.player) {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = kind === 'rear' ? 48 : 256;
   const g = c.getContext('2d');
   if (kind === 'stripes') {
-    g.fillStyle = '#f1b82d';
+    g.fillStyle = lv.stripeBg;
     g.fillRect(0, 0, 256, 256);
-    g.fillStyle = '#121212';
+    g.fillStyle = lv.stripeFg;
     for (let i = 0; i < 7; i++) {
       const y = 12 + i * 36;
       g.beginPath();
@@ -60,17 +67,17 @@ function kartTexture(kind) {
  * Low-poly kart in Mizzou black & gold with a tiger-stripe livery (faces +Z).
  * The driver is an original character in a tiger-ear helmet.
  */
-function createCarMesh(isNight = false) {
+function createCarMesh(isNight = false, lv = LIVERIES.player, withLight = true) {
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
   const M = (color, o = {}) =>
     new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.1, flatShading: true, ...o });
-  const gold = M(PALETTE.gold, { roughness: 0.4 });
-  const black = M(PALETTE.kartBody);
+  const gold = M(lv.accent, { roughness: 0.4 });
+  const black = M(lv.body);
   const grey = M(PALETTE.kartMetal, { metalness: 0.5, roughness: 0.4 });
   const tire = M(PALETTE.kartTire, { roughness: 0.9 });
-  const stripeTex = kartTexture('stripes');
+  const stripeTex = kartTexture('stripes', lv);
   const tiger = new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.45, metalness: 0.1, flatShading: true });
   const add = (geo, mat, x, y, z, parent = bodyGroup) => {
     const m = new THREE.Mesh(geo, mat);
@@ -109,7 +116,7 @@ function createCarMesh(isNight = false) {
   add(new THREE.BoxGeometry(0.08, 0.36, 0.62), black, 0, 1.6, -0.25);
   // tiger ears on the helmet
   for (const s of [-1, 1]) {
-    const ear = add(new THREE.ConeGeometry(0.11, 0.2, 4), gold, s * 0.18, 1.84, -0.3);
+    const ear = add(new THREE.ConeGeometry(0.11, 0.2, 4), M(lv.helmetEars, { roughness: 0.4 }), s * 0.18, 1.84, -0.3);
     ear.rotation.z = -s * 0.35;
     const inner = add(new THREE.ConeGeometry(0.06, 0.12, 4), black, s * 0.18, 1.82, -0.25);
     inner.rotation.z = -s * 0.35;
@@ -126,7 +133,7 @@ function createCarMesh(isNight = false) {
     const hl = add(new THREE.BoxGeometry(0.24, 0.14, 0.08), headMat, s * 0.58, 0.48, 2.18);
     hl.castShadow = false;
   }
-  if (isNight) {
+  if (isNight && withLight) {
     const headlight = new THREE.PointLight(PALETTE.lampGlow, 28, 34, 1.6);
     headlight.position.set(0, 1.1, 4.5);
     bodyGroup.add(headlight);
@@ -179,8 +186,8 @@ function createCarMesh(isNight = false) {
  * Create the arcade car controller + smooth third-person chase camera.
  * Supports visual parabolic jumps from track.jumps (2D physics unchanged; steering locked while airborne).
  */
-export function createArcadeCar(scene, camera, { isNight = false } = {}) {
-  const visual = createCarMesh(isNight);
+export function createArcadeCar(scene, camera, { isNight = false, livery = 'player' } = {}) {
+  const visual = createCarMesh(isNight, LIVERIES[livery] || LIVERIES.player, !!camera);
   scene.add(visual.root);
 
   const state = {
@@ -188,7 +195,6 @@ export function createArcadeCar(scene, camera, { isNight = false } = {}) {
     velocity: new THREE.Vector3(),
     heading: 0,
     speed: 0,
-    impact: 0,
     steerVisual: 0,
     driftVisualYaw: 0,
 
@@ -205,9 +211,41 @@ export function createArcadeCar(scene, camera, { isNight = false } = {}) {
     isAirborne: false,
     jumpY: 0,
     jumpPitch: 0,
-    landingSquashTimer: 0
+    landingSquashTimer: 0,
+
+    // v0.6: per-car top-speed multiplier (AI difficulty) and feedback hooks
+    speedMul: 1,
+    shake: 0,
+    fovPunch: 0,
+    hopT: 0,
+    manualNitro: false,
+    braking: false,
+    wallContact: 0,
+    wallN: null, // normal of the wall being touched this step
+    /** One-shot things that happened, for sound / effects. Drained once per rendered frame. */
+    events: []
   };
 
+  /** drift | tier | turbo | nitro | boost | jump | land | hit | bump */
+  function emit(type, data) {
+    if (state.events.length < 24) state.events.push({ type, ...data });
+  }
+  let hitCool = 0;
+  let lastHitLoss = 0;
+  function emitHit(loss, n) {
+    if (loss < 1 || (hitCool > 0 && loss < lastHitLoss * 1.5)) return;
+    hitCool = 0.18;
+    lastHitLoss = loss;
+    emit('hit', { loss, nx: n?.nx ?? 0, nz: n?.nz ?? 0 });
+  }
+
+  // Pose at the previous / current physics step; present() draws in between (see game/loop.js).
+  const pose0 = { x: 0, y: 0, z: 0, h: 0 };
+  const pose1 = { x: 0, y: 0, z: 0, h: 0 };
+  let steer = 0;
+  let throttle = 0;
+
+  const prevPos = { x: 0, z: 0 };
   const camPos = new THREE.Vector3();
   const camTarget = new THREE.Vector3();
   const desiredCamPos = new THREE.Vector3();
@@ -238,6 +276,20 @@ export function createArcadeCar(scene, camera, { isNight = false } = {}) {
     visual.root.rotation.y = state.heading;
     visual.bodyGroup.rotation.set(0, 0, 0);
     visual.bodyGroup.scale.set(1, 1, 1);
+    state.wallContact = 0;
+    state.wallN = null;
+    state.events.length = 0;
+    hitCool = 0;
+    steer = throttle = 0;
+    pose0.x = pose1.x = state.position.x;
+    pose0.z = pose1.z = state.position.z;
+    pose0.y = pose1.y = 0;
+    pose0.h = pose1.h = state.heading;
+    state.shake = 0;
+    state.fovPunch = 0;
+    state.hopT = 0;
+    state.manualNitro = false;
+    if (!camera) return;
 
     const fx = Math.sin(state.heading);
     const fz = Math.cos(state.heading);
@@ -250,14 +302,20 @@ export function createArcadeCar(scene, camera, { isNight = false } = {}) {
     camInitialized = true;
   }
 
-  function update(dt, input, env) {
-    const throttle = (input.forward ? 1 : 0) - (input.backward ? 1 : 0);
-    const steerInput = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+  /**
+   * One fixed physics step. env = { track, world, lead } where `lead` says whether this kart is
+   * still in the lead-in. Never touches the scene graph.
+   */
+  function step(dt, input, env) {
+    Object.assign(pose0, pose1);
+    if (hitCool > 0) hitCool -= dt;
+    throttle = (input.forward ? 1 : 0) - (input.backward ? 1 : 0);
+    const steerInput = typeof input.steer === 'number' ? Math.max(-1, Math.min(1, input.steer)) : (input.left ? 1 : 0) - (input.right ? 1 : 0);
 
     const trackSample = env.track.sampleTrackSurface(
       state.position.x,
       state.position.z,
-      env.tigerWalkActive
+      env.lead
     );
     if (trackSample.surface === 'road') {
       state.surface = 'road';
@@ -289,7 +347,10 @@ export function createArcadeCar(scene, camera, { isNight = false } = {}) {
       }
     }
 
+    steer = steerInput;
+
     if (activeJump) {
+      if (!wasAirborne) emit('jump');
       state.isAirborne = true;
       const speedScale = Math.min(1, Math.max(0.35, state.speed / BASE_MAX_SPEED));
       state.jumpY = 4 * activeJump.height_m * speedScale * jumpU * (1 - jumpU);
@@ -308,6 +369,7 @@ export function createArcadeCar(scene, camera, { isNight = false } = {}) {
       state.jumpPitch = 0;
       if (wasAirborne) {
         state.landingSquashTimer = 0.28; // gentle suspension squash upon landing
+        emit('land');
       }
     }
 
@@ -319,28 +381,34 @@ export function createArcadeCar(scene, camera, { isNight = false } = {}) {
     const canDrift = state.speed > 7.5 && state.surface !== 'grass' && !state.isAirborne;
     if (input.drift && canDrift) {
       if (!state.isDrifting) {
-        if (steerInput !== 0) {
+        if (Math.abs(steerInput) > 0.3) {
           state.isDrifting = true;
           state.driftDir = steerInput > 0 ? 1 : -1;
           state.driftTime = 0;
           state.driftTier = 0;
+          state.hopT = 0.2; // little kart hop as the drift starts
+          emit('drift');
         }
       } else {
         const chargeMult = steerInput * state.driftDir > 0 ? 1.25 : 0.85;
         state.driftTime += dt * chargeMult;
         state.nitro = Math.min(100, state.nitro + dt * 10.5);
 
-        if (state.driftTime >= DRIFT_T3) state.driftTier = 3;
-        else if (state.driftTime >= DRIFT_T2) state.driftTier = 2;
-        else if (state.driftTime >= DRIFT_T1) state.driftTier = 1;
-        else state.driftTier = 0;
+        const tier = state.driftTime >= DRIFT_T3 ? 3 : state.driftTime >= DRIFT_T2 ? 2 : state.driftTime >= DRIFT_T1 ? 1 : 0;
+        if (tier > state.driftTier) emit('tier', { tier });
+        state.driftTier = tier;
       }
     } else if (state.isDrifting) {
-      if (state.driftTier > 0) {
+      if (state.driftTier > 0 && !state.isAirborne) {
         const boostDurations = [0, 0.75, 1.35, 2.05];
         const nitroBonus = [0, 14, 28, 45];
+        const kick = [0, 2.5, 4, 5.5]; // instant shove you can feel, on top of the boost
         state.miniTurboTimer = Math.max(state.miniTurboTimer, boostDurations[state.driftTier]);
         state.nitro = Math.min(100, state.nitro + nitroBonus[state.driftTier]);
+        state.speed = Math.min(BASE_MAX_SPEED * state.speedMul + BOOST_EXTRA_SPEED, state.speed + kick[state.driftTier]);
+        emit('turbo', { tier: state.driftTier });
+        state.fovPunch = Math.max(state.fovPunch, 3 + state.driftTier * 2);
+        state.shake = Math.max(state.shake, 0.12 + state.driftTier * 0.06);
       }
       state.isDrifting = false;
       state.driftDir = 0;
@@ -356,7 +424,15 @@ export function createArcadeCar(scene, camera, { isNight = false } = {}) {
     if (manualNitroActive) {
       state.nitro = Math.max(0, state.nitro - dt * 34.0);
     }
-    state.isBoosting = manualNitroActive || state.miniTurboTimer > 0;
+    if (manualNitroActive && !state.manualNitro) {
+      state.fovPunch = Math.max(state.fovPunch, 5);
+      state.shake = Math.max(state.shake, 0.15);
+      emit('nitro');
+    }
+    state.manualNitro = manualNitroActive;
+    const boosting = manualNitroActive || state.miniTurboTimer > 0;
+    if (boosting && !state.isBoosting) emit('boost', { manual: manualNitroActive });
+    state.isBoosting = boosting;
 
     // Surface speed cap: Grass strictly limits speed to 50% (STYLE.md §8)
     let surfaceMult = 1.0;
@@ -367,7 +443,7 @@ export function createArcadeCar(scene, camera, { isNight = false } = {}) {
     }
 
     const maxForward =
-      (BASE_MAX_SPEED + (state.isBoosting ? BOOST_EXTRA_SPEED : 0)) * surfaceMult;
+      (BASE_MAX_SPEED * state.speedMul + (state.isBoosting ? BOOST_EXTRA_SPEED : 0)) * surfaceMult;
 
     if (state.isBoosting && throttle >= 0) {
       if (state.speed < maxForward) state.speed = Math.min(maxForward, state.speed + BOOST_ACCEL * dt);
@@ -423,6 +499,8 @@ export function createArcadeCar(scene, camera, { isNight = false } = {}) {
     state.velocity.x += (desiredVx - state.velocity.x) * blend;
     state.velocity.z += (desiredVz - state.velocity.z) * blend;
 
+    prevPos.x = state.position.x;
+    prevPos.z = state.position.z;
     state.position.x += state.velocity.x * dt;
     state.position.z += state.velocity.z * dt;
 
@@ -444,15 +522,72 @@ export function createArcadeCar(scene, camera, { isNight = false } = {}) {
     if (hitBuilding) {
       const before = Math.abs(state.speed);
       state.speed = state.velocity.x * fx + state.velocity.z * fz;
-      // impact strength for audio/feedback (read & cleared by the audio system)
-      state.impact = Math.max(state.impact || 0, before - Math.abs(state.speed));
+      emitHit(before - Math.abs(state.speed), null);
     }
 
-    // Visual position includes parabolic jumpY
-    visual.root.position.set(state.position.x, 0.08 + state.jumpY, state.position.z);
-    visual.root.rotation.y = state.heading;
+    // Trackside walls (v0.6): slide along on a glancing hit and keep the drift; a head-on hit
+    // costs about half the speed. The kart can never leave the track.
+    state.wallContact = 0;
+    state.wallN = null;
+    const wallHit = env.track.walls ? env.track.walls.resolve(state.position, state.velocity, CAR_RADIUS, prevPos, env.lead) : null;
+    if (wallHit) {
+      const before = Math.abs(state.speed);
+      const into = -(fx * wallHit.nx + fz * wallHit.nz); // >0: nose points into the wall
+      if (into > 0 && into < 0.75 && state.speed > 0) {
+        // turn the nose along the wall so the kart scrapes off instead of grinding into it
+        const dir = state.velocity.x * wallHit.tx + state.velocity.z * wallHit.tz >= 0 ? 1 : -1;
+        const target = Math.atan2(wallHit.tx * dir, wallHit.tz * dir);
+        let diff = target - state.heading;
+        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        state.heading += diff * Math.min(1, 9 * dt) * (state.isDrifting ? 0.45 : 1);
+      }
+      const hx = Math.sin(state.heading), hz = Math.cos(state.heading);
+      const along = state.velocity.x * hx + state.velocity.z * hz;
+      // glancing: keep the slid speed; head-on: whatever is left along the nose
+      state.speed = wallHit.ratio < 0.6 ? Math.sign(state.speed || 1) * Math.min(before, Math.hypot(state.velocity.x, state.velocity.z)) : along;
+      if (wallHit.ratio >= 0.55 && state.isDrifting) {
+        state.isDrifting = false; // a real crash ends the drift (no mini-turbo)
+        state.driftDir = 0;
+        state.driftTime = 0;
+        state.driftTier = 0;
+      }
+      state.wallContact = Math.max(0.15, wallHit.ratio);
+      state.wallN = wallHit;
+      if (wallHit.speedLoss > 0.3) {
+        emitHit(wallHit.speedLoss, wallHit);
+        state.shake = Math.max(state.shake, Math.min(0.9, wallHit.speedLoss / 14));
+      }
+    }
 
-    const targetDriftYaw = state.isDrifting ? state.driftDir * 0.34 : 0;
+    state.braking = throttle < 0 && state.speed > 1;
+    if (state.hopT > 0) state.hopT = Math.max(0, state.hopT - dt);
+    const hop = state.hopT > 0 ? Math.sin((1 - state.hopT / 0.2) * Math.PI) * 0.28 : 0;
+    pose1.x = state.position.x;
+    pose1.z = state.position.z;
+    pose1.y = state.jumpY + hop;
+    pose1.h = state.heading;
+  }
+
+  /**
+   * Draw the kart (and chase camera) between the last two physics steps. dt = rendered frame time,
+   * alpha = 0..1 position between the steps, so motion is smooth at any refresh rate.
+   */
+  function present(dt, alpha = 1) {
+    // collisions between karts move `position` after step(): always end on the true position
+    pose1.x = state.position.x;
+    pose1.z = state.position.z;
+    pose1.h = state.heading;
+    const px = pose0.x + (pose1.x - pose0.x) * alpha;
+    const py = pose0.y + (pose1.y - pose0.y) * alpha;
+    const pz = pose0.z + (pose1.z - pose0.z) * alpha;
+    const ph = pose0.h + (pose1.h - pose0.h) * alpha;
+    const steerInput = steer;
+    const speedNorm = Math.min(1, Math.abs(state.speed) / 8.0);
+    visual.root.position.set(px, 0.08 + py, pz);
+    visual.root.rotation.y = ph;
+
+    // deeper slide angle when you steer into the drift
+    const targetDriftYaw = state.isDrifting ? state.driftDir * (0.36 + 0.12 * Math.max(0, steerInput * state.driftDir)) : 0;
     const targetRoll = state.isAirborne
       ? 0
       : state.isDrifting
@@ -494,7 +629,7 @@ export function createArcadeCar(scene, camera, { isNight = false } = {}) {
       const flicker = 0.85 + Math.random() * 0.45;
       visual.flameL.scale.set(1, 1, flicker);
       visual.flameR.scale.set(1, 1, flicker);
-      visual.flameMat.color.setHex(manualNitroActive ? PALETTE.flameOrange : PALETTE.sparkBlue);
+      visual.flameMat.color.setHex(state.manualNitro ? PALETTE.flameOrange : PALETTE.sparkBlue);
     }
 
     const showSparks = state.isDrifting;
@@ -510,12 +645,12 @@ export function createArcadeCar(scene, camera, { isNight = false } = {}) {
       visual.sparkR.rotation.y -= dt * 14;
     }
 
-    updateChaseCamera(dt);
+    if (camera) updateChaseCamera(dt, px, pz, ph);
   }
 
-  function updateChaseCamera(dt) {
-    const fx = Math.sin(state.heading);
-    const fz = Math.cos(state.heading);
+  function updateChaseCamera(dt, px, pz, heading) {
+    const fx = Math.sin(heading);
+    const fz = Math.cos(heading);
     const rx = fz;
     const rz = -fx;
 
@@ -525,14 +660,14 @@ export function createArcadeCar(scene, camera, { isNight = false } = {}) {
     const driftSideOffset = state.driftVisualYaw * 2.4;
 
     desiredCamPos.set(
-      state.position.x - fx * followDist + rx * driftSideOffset,
+      px - fx * followDist + rx * driftSideOffset,
       followHeight,
-      state.position.z - fz * followDist + rz * driftSideOffset
+      pz - fz * followDist + rz * driftSideOffset
     );
     desiredCamTarget.set(
-      state.position.x + fx * (6.2 + speedRatio * 2.0),
+      px + fx * (6.2 + speedRatio * 2.0),
       1.35 + state.jumpY * 0.75,
-      state.position.z + fz * (6.2 + speedRatio * 2.0)
+      pz + fz * (6.2 + speedRatio * 2.0)
     );
 
     if (!camInitialized) {
@@ -547,9 +682,18 @@ export function createArcadeCar(scene, camera, { isNight = false } = {}) {
     }
 
     camera.position.copy(camPos);
+    // shake: wall hits, bumps, turbo kicks (decays fast)
+    if (state.shake > 0.002) {
+      const a = state.shake * state.shake * 0.55;
+      camera.position.x += (Math.random() - 0.5) * a;
+      camera.position.y += (Math.random() - 0.5) * a * 0.7;
+      camera.position.z += (Math.random() - 0.5) * a;
+    }
+    state.shake *= Math.exp(-6 * dt);
     camera.lookAt(camTarget);
 
-    const targetFov = 60 + speedRatio * 5 + (state.isBoosting ? 9 : 0) + (state.isAirborne ? 4 : 0);
+    state.fovPunch *= Math.exp(-3.2 * dt);
+    const targetFov = 60 + speedRatio * 5 + (state.isBoosting ? 10 : 0) + (state.isAirborne ? 4 : 0) + state.fovPunch;
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-6.5 * dt));
       camera.updateProjectionMatrix();
@@ -560,6 +704,8 @@ export function createArcadeCar(scene, camera, { isNight = false } = {}) {
     state,
     visual,
     spawn,
-    update
+    emit,
+    step,
+    present
   };
 }

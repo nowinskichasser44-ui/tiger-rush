@@ -5,6 +5,7 @@
 // clear of the driving corridor (track.isBoxClearOfCorridor) and of buildings.
 import * as THREE from 'three';
 import { PALETTE } from './style.js';
+import { HALF_ROAD_WIDTH, CURB_W } from './track.js';
 
 const GOLD = '#f1b82d';
 const INK = '#111215';
@@ -67,38 +68,6 @@ function text(g, str, x, y, size, color, { align = 'center', italic = true, weig
 }
 
 /* ---------- textures (built once per track, disposed with the scene) ---------- */
-function boardAtlas() {
-  // 4 rows of 1024x128 board faces
-  return canvasTex(1024, 512, (g) => {
-    // 0: MIZZOU on black
-    g.fillStyle = INK;
-    g.fillRect(0, 0, 1024, 128);
-    stripes(g, 0, 0, 170, 128, GOLD, 3);
-    stripes(g, 854, 0, 170, 128, GOLD, 3);
-    text(g, 'MIZZOU', 512, 68, 104, GOLD, { spacing: 14 });
-    // 1: M-I-Z  Z-O-U on gold
-    g.fillStyle = GOLD;
-    g.fillRect(0, 128, 1024, 128);
-    text(g, 'M-I-Z!', 300, 196, 92, INK, { spacing: 6 });
-    text(g, 'Z-O-U!', 724, 196, 92, INK, { spacing: 6 });
-    paw(g, 512, 192, 64, INK);
-    // 2: TIGER RUSH on black w/ gold rule
-    g.fillStyle = INK;
-    g.fillRect(0, 256, 1024, 128);
-    g.fillStyle = GOLD;
-    g.fillRect(0, 256, 1024, 10);
-    g.fillRect(0, 374, 1024, 10);
-    text(g, 'TIGER', 380, 322, 96, '#f7f3ea', { spacing: 8 });
-    text(g, 'RUSH', 660, 322, 96, GOLD, { spacing: 8 });
-    // 3: tiger stripes + GO TIGERS
-    g.fillStyle = GOLD;
-    g.fillRect(0, 384, 1024, 128);
-    stripes(g, 0, 384, 1024, 128, INK, 16, 0.35);
-    g.fillStyle = INK;
-    g.fillRect(292, 404, 440, 88);
-    text(g, 'GO TIGERS', 512, 450, 76, GOLD, { spacing: 4 });
-  });
-}
 
 function bannerAtlas() {
   // 4 columns of 128x320 vertical banners
@@ -344,7 +313,7 @@ function buildArchDressing(frame, isNight) {
   const g = new THREE.Group();
   g.position.copy(frame.pos);
   g.rotation.y = frameYaw(frame);
-  const span = 5.5 + 1.2;
+  const span = HALF_ROAD_WIDTH + CURB_W + 1.15; // matches the gantry legs behind the walls
   const signMat = new THREE.MeshStandardMaterial({
     map: archSignTex(),
     emissive: 0xffffff,
@@ -451,44 +420,7 @@ export function buildMizzouDressing(scene, track, world, { preset = 'afternoon',
   const arms = instancedFrom(new THREE.BoxGeometry(0.85, 0.06, 0.06), new THREE.MeshStandardMaterial({ color: PALETTE.ironBlack }), armSet);
   if (arms) group.add(arms);
 
-  /* 2. Trackside boards on straights */
-  const boardTex = boardAtlas();
-  const boardMat = new THREE.MeshStandardMaterial({
-    map: boardTex,
-    roughness: 0.7,
-    emissive: isNight ? 0xffffff : 0x000000,
-    emissiveMap: isNight ? boardTex : null,
-    emissiveIntensity: isNight ? 0.45 : 0
-  });
-  const legMat = new THREE.MeshStandardMaterial({ color: 0x222226, roughness: 0.6 });
-  const boardSets = [[], [], [], []];
-  const legSet = [];
-  const spacing = Math.max(6, Math.round(34 / 2));
-  let flip = 0;
-  for (let i = 4; i < (track.isClosed ? n : n - 4); i += spacing) {
-    const f = frames[i];
-    const fa = frames[(i + 4) % n];
-    const turn = Math.abs(f.tangent.x * fa.tangent.z - f.tangent.z * fa.tangent.x);
-    if (turn > 0.12) continue; // straights only
-    const side = flip++ % 2 ? 1 : -1;
-    const edge = side < 0 ? Math.abs(f.leftOffset) : f.rightOffset;
-    const off = edge + 2.1;
-    const x = f.pos.x + f.right.x * off * side;
-    const z = f.pos.z + f.right.z * off * side;
-    if (!footprintClear(f, side, off - 0.2, off + 0.3, 2.2, 0.3)) continue;
-    const yaw = frameYaw(f) + (side < 0 ? -Math.PI / 2 : Math.PI / 2); // face the road
-    boardSets[(i / spacing) % 4 | 0].push({ pos: new THREE.Vector3(x, 0.95, z), yaw });
-    legSet.push({ pos: new THREE.Vector3(x, 0.45, z), yaw });
-  }
-  boardSets.forEach((set, k) => {
-    const m = instancedFrom(atlasPlane(4.2, 0.62, 0, 1, k, 4), boardMat, set);
-    if (m) {
-      m.material = boardMat;
-      group.add(m);
-    }
-  });
-  const legs = instancedFrom(new THREE.BoxGeometry(4.2, 0.9, 0.12).translate(0, 0, -0.08), legMat, legSet);
-  if (legs) group.add(legs);
+  /* 2. Trackside boards: replaced in v0.6 by the continuous board walls (walls.js) */
 
   /* 3. Start arch dressing + road wordmark */
   const sf = track.checkpoints[track.startFinishIdx];

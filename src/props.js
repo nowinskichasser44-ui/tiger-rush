@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {
+import { canvasTex,
   PALETTE,
   mat,
   solid,
@@ -10,6 +10,7 @@ import {
   hotelSignTexture,
   lampPoolTexture
 } from './style.js';
+import { HALF_ROAD_WIDTH, CURB_W } from './track.js';
 
 const dummy = new THREE.Object3D();
 
@@ -100,6 +101,34 @@ export function buildTrees(points, seed = 11, redbudShare = 0.18, autumn = false
     });
     if (crowns) group.add(crowns);
   }
+  return group;
+}
+
+/** Wooded Missouri hills around the edge of the map, so the horizon is never an empty line. */
+export function buildTreeline(bbox, autumn = false, blocked = () => false) {
+  const group = new THREE.Group();
+  group.name = 'Treeline';
+  const cx = (bbox.minX + bbox.maxX) / 2, cy = (bbox.minY + bbox.maxY) / 2;
+  const rx = (bbox.maxX - bbox.minX) / 2 + 70, ry = (bbox.maxY - bbox.minY) / 2 + 70;
+  const colors = autumn ? [0x9a6a3a, 0xa8432b, 0x7d7f42] : [0x4b7a3f, 0x5c8a4a, 0x3f6b3a];
+  const geo = new THREE.IcosahedronGeometry(1, 1);
+  const n = Math.min(260, Math.round((rx + ry) * 0.42));
+  const lists = [[], [], []];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2, k = (((Math.sin(i * 91.7) * 43758.5) % 1) + 1) % 1;
+    const p = 4; // rounded-rectangle ring that hugs the map
+    const c = Math.cos(a), s = Math.sin(a), r = 1 / Math.pow(Math.abs(c) ** p + Math.abs(s) ** p, 1 / p);
+    const it = { x: cx + c * r * (rx + k * 60), z: -(cy + s * r * (ry + k * 60)), w: 17 + k * 14, h: 9 + k * 10, rot: k * 6 };
+    if (!blocked(it.x, it.z, it.w)) lists[i % 3].push(it);
+  }
+  lists.forEach((items, i) => {
+    const m = instanced(geo, solid(colors[i], { roughness: 1, flatShading: true }), items, (d, it) => {
+      d.position.set(it.x, 1, it.z);
+      d.rotation.set(0, it.rot, 0);
+      d.scale.set(it.w, it.h, it.w);
+    });
+    if (m) { m.castShadow = false; group.add(m); }
+  });
   return group;
 }
 
@@ -233,26 +262,67 @@ export function buildChainFence(ringXZ, spacing = 3.2) {
   return g;
 }
 
-/** The six Ionic columns on Francis Quad. */
+/**
+ * The six Ionic columns on Francis Quad (photos 06, 12). Built ~15% over life size so they
+ * read from the kart: stepped stone platform, square plinths, torus bases, fluted shafts with
+ * entasis, Ionic capitals (echinus, paired volutes, thin abacus). No entablature — as on site.
+ */
 export function buildTheColumns(x, z) {
   const g = new THREE.Group();
   g.name = 'TheColumns';
   g.position.set(x, 0, z);
-  const stone = solid(PALETTE.columnsStone, { roughness: 0.8 });
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(25, 0.8, 4.2), stone);
-  plinth.position.y = 0.4;
-  g.add(plinth);
-  const shaft = new THREE.CylinderGeometry(0.62, 0.74, 10.4, 12);
-  const base = new THREE.CylinderGeometry(0.95, 1.0, 0.6, 12);
-  const scroll = new THREE.BoxGeometry(2.0, 0.55, 1.5);
-  const abacus = new THREE.BoxGeometry(1.8, 0.3, 1.8);
+  const stone = solid(PALETTE.columnsStone, { roughness: 0.78 });
+  const shade = solid(0xd9cfb8, { roughness: 0.85 });
+  const S = 1.15;
+  // two-step platform
+  const step1 = new THREE.Mesh(new THREE.BoxGeometry(27.5, 0.45, 5.6), shade);
+  step1.position.y = 0.225;
+  const step2 = new THREE.Mesh(new THREE.BoxGeometry(26.2, 0.45, 4.4), stone);
+  step2.position.y = 0.675;
+  g.add(step1, step2);
+
+  // fluted shaft with entasis: 20 flutes carved into the radius
+  const H = 10.2 * S;
+  const shaft = new THREE.CylinderGeometry(0.6 * S, 0.72 * S, H, 40, 8);
+  const p = shaft.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);
+    const r = Math.hypot(px, pz);
+    if (r < 0.05) continue;
+    const t = (py + H / 2) / H; // 0 bottom .. 1 top
+    const entasis = 1 + 0.06 * Math.sin(Math.PI * Math.min(1, t * 1.6)) ;
+    const ang = Math.atan2(pz, px);
+    const flute = 1 - 0.05 * Math.max(0, Math.cos(ang * 20));
+    const k = entasis * flute;
+    p.setXYZ(i, px * k, py, pz * k);
+  }
+  shaft.computeVertexNormals();
+  const plinthGeo = new THREE.BoxGeometry(1.9 * S, 0.5, 1.9 * S);
+  const torus1 = new THREE.TorusGeometry(0.8 * S, 0.17 * S, 6, 24).rotateX(Math.PI / 2);
+  const torus2 = new THREE.TorusGeometry(0.74 * S, 0.12 * S, 6, 24).rotateX(Math.PI / 2);
+  const echinus = new THREE.CylinderGeometry(0.82 * S, 0.66 * S, 0.45 * S, 24);
+  const cushion = new THREE.CylinderGeometry(0.38 * S, 0.38 * S, 1.5 * S, 16).rotateX(Math.PI / 2); // runs front-back
+  const volute = new THREE.TorusGeometry(0.3 * S, 0.1 * S, 6, 14); // spiral face, front & back
+  const abacus = new THREE.BoxGeometry(2.05 * S, 0.22 * S, 1.75 * S);
+  const top = 0.9 + 0.5 + 0.35 + H;
   for (let i = 0; i < 6; i++) {
-    const cx = -10 + i * 4;
-    const b = new THREE.Mesh(base, stone); b.position.set(cx, 1.1, 0);
-    const s = new THREE.Mesh(shaft, stone); s.position.set(cx, 6.6, 0);
-    const c = new THREE.Mesh(scroll, stone); c.position.set(cx, 12.05, 0);
-    const a = new THREE.Mesh(abacus, stone); a.position.set(cx, 12.45, 0);
-    g.add(b, s, c, a);
+    const cx = (-10 + i * 4) * 1.02;
+    const add = (geo, m, y, xo = 0, zo = 0) => {
+      const o = new THREE.Mesh(geo, m);
+      o.position.set(cx + xo, y, zo);
+      g.add(o);
+      return o;
+    };
+    add(plinthGeo, stone, 0.9 + 0.25);
+    add(torus1, stone, 1.4 + 0.12);
+    add(torus2, stone, 1.4 + 0.34);
+    add(shaft, stone, 1.75 + H / 2);
+    add(echinus, stone, top + 0.18 * S);
+    for (const sx of [-1, 1]) {
+      add(cushion, stone, top + 0.62 * S, sx * 0.62 * S);
+      for (const sz of [-1, 1]) add(volute, shade, top + 0.62 * S, sx * 0.62 * S, sz * 0.76 * S);
+    }
+    add(abacus, stone, top + 1.05 * S);
   }
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return g;
@@ -360,235 +430,6 @@ export function buildWaterTower(x, z) {
   return g;
 }
 
-/** Rec landmark: MizzouRec green metal pitched roof, limestone gables, arched glass entrance. */
-export function buildMizzouRecAccents(b, height) {
-  const g = new THREE.Group();
-  g.name = 'MizzouRecAccents';
-  const cx = (b.minX + b.maxX) / 2;
-  const cz = -(b.minY + b.maxY) / 2;
-  const spanX = Math.min(82, (b.maxX - b.minX) * 0.68);
-  const spanZ = Math.min(72, (b.maxY - b.minY) * 0.55);
-
-  const greenRoof = solid(PALETTE.greenMetalRoof, { roughness: 0.55, metalness: 0.25 });
-  const limestone = solid(PALETTE.limestone, { roughness: 0.8 });
-  const glass = solid(PALETTE.skybridgeGlass, { roughness: 0.25, metalness: 0.3 });
-  const white = solid(PALETTE.whiteTrim, { roughness: 0.7 });
-
-  const roofShape = new THREE.Shape();
-  roofShape.moveTo(-spanX / 2, 0);
-  roofShape.lineTo(spanX / 2, 0);
-  roofShape.lineTo(0, 8.5);
-  roofShape.closePath();
-  const roofMesh = new THREE.Mesh(
-    new THREE.ExtrudeGeometry(roofShape, { depth: spanZ, bevelEnabled: false }),
-    [limestone, greenRoof]
-  );
-  roofMesh.position.set(cx, height, cz - spanZ / 2);
-  g.add(roofMesh);
-
-  const northZ = -b.maxY;
-  const ent = new THREE.Group();
-  ent.position.set(cx, 0, northZ);
-
-  const archFrame = new THREE.Mesh(new THREE.BoxGeometry(24, height + 3.2, 3.2), limestone);
-  archFrame.position.set(0, (height + 3.2) / 2, 0.8);
-  ent.add(archFrame);
-
-  const glassPane = new THREE.Mesh(new THREE.BoxGeometry(15, 5.8, 0.6), glass);
-  glassPane.position.set(0, 2.9, -0.9);
-  const archTop = new THREE.Mesh(
-    new THREE.CylinderGeometry(7.5, 7.5, 0.8, 16, 1, false, 0, Math.PI),
-    glass
-  );
-  archTop.rotation.x = Math.PI / 2;
-  archTop.rotation.z = Math.PI / 2;
-  archTop.position.set(0, 5.8, -0.9);
-  ent.add(glassPane, archTop);
-
-  const canopy = new THREE.Mesh(new THREE.BoxGeometry(18, 0.45, 2.4), greenRoof);
-  canopy.position.set(0, 4.4, -2.0);
-  ent.add(canopy);
-
-  const pShape = new THREE.Shape();
-  pShape.moveTo(-13, 0); pShape.lineTo(13, 0); pShape.lineTo(0, 4.8); pShape.closePath();
-  const ped = new THREE.Mesh(
-    new THREE.ExtrudeGeometry(pShape, { depth: 3.4, bevelEnabled: false }),
-    [limestone, greenRoof]
-  );
-  ped.position.set(0, height + 3.2, -0.9);
-  ent.add(ped);
-
-  const pilGeo = new THREE.BoxGeometry(1.0, height + 2.2, 1.0);
-  for (const sx of [-9.5, 9.5]) {
-    const pil = new THREE.Mesh(pilGeo, white);
-    pil.position.set(sx, (height + 2.2) / 2, -0.8);
-    ent.add(pil);
-  }
-  g.add(ent);
-  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  return g;
-}
-
-/**
- * Lowry landmark 1 (P1 #6): Ellis Library — whiteTrim columns contrasting against limestone wall,
- * pediment seated flush onto column capitals (zero gap), framed arched windows with vertical mullions,
- * broad front steps, and multi-globe lampposts.
- */
-export function buildEllisLibraryAccents(b, height, preset = 'afternoon') {
-  const g = new THREE.Group();
-  g.name = 'EllisLibraryAccents';
-  const cx = (b.minX + b.maxX) / 2;
-  const northZ = -b.maxY;
-  const isLit = preset === 'night' || preset === 'dusk';
-
-  const white = solid(PALETTE.whiteTrim, { roughness: 0.72 });
-  const limestone = solid(PALETTE.limestone, { roughness: 0.8 });
-  const stepsMat = solid(PALETTE.stepsStone, { roughness: 0.85 });
-  const glass = solid(PALETTE.glass, { roughness: 0.28, metalness: 0.1 });
-  const iron = solid(PALETTE.ironBlack, { roughness: 0.6 });
-  const globeMat = mat(`ellisGlobe:${isLit}`, () =>
-    new THREE.MeshStandardMaterial({
-      color: PALETTE.lampGlow,
-      emissive: PALETTE.lampGlow,
-      emissiveIntensity: isLit ? 1.8 : 0.4,
-      roughness: 0.35
-    })
-  );
-
-  // 1. Framed tall arched windows with whiteTrim surround, vertical mullions & horizontal transoms
-  const facadeW = Math.min(78, (b.maxX - b.minX) * 0.82);
-  const winCount = 9;
-  const winW = 3.2;
-  const winH = 6.8;
-  const archR = winW * 0.5;
-  const frameT = 0.28;
-
-  // Semicircular glass arch top + whiteTrim archivolt ring
-  const glassArchGeo = new THREE.CircleGeometry(archR - frameT * 0.6, 14, 0, Math.PI);
-  const rimArchGeo = new THREE.RingGeometry(archR - frameT, archR + frameT * 0.6, 14, 1, 0, Math.PI);
-
-  for (let i = 0; i < winCount; i++) {
-    const wx = cx - facadeW / 2 + ((i + 0.5) / winCount) * facadeW;
-    if (Math.abs(wx - cx) < 14.0) continue; // skip portico center
-
-    const wg = new THREE.Group();
-    wg.position.set(wx, 4.6, northZ - 0.18);
-
-    // Recessed glass body & semicircular arch top
-    const pane = new THREE.Mesh(new THREE.BoxGeometry(winW - frameT * 1.4, winH, 0.2), glass);
-    pane.position.set(0, winH / 2, 0);
-    const archGlass = new THREE.Mesh(glassArchGeo, glass);
-    archGlass.position.set(0, winH, -0.12);
-    archGlass.rotation.y = Math.PI; // face North (-Z)
-    wg.add(pane, archGlass);
-
-    // White outer frame jambs, sill, and curved archivolt
-    const jambGeo = new THREE.BoxGeometry(frameT, winH + 0.2, 0.36);
-    const jL = new THREE.Mesh(jambGeo, white); jL.position.set(-winW / 2, winH / 2, -0.04);
-    const jR = new THREE.Mesh(jambGeo, white); jR.position.set(winW / 2, winH / 2, -0.04);
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.65, 0.38, 0.55), white);
-    sill.position.set(0, -0.1, -0.12);
-    const rimArch = new THREE.Mesh(rimArchGeo, white);
-    rimArch.position.set(0, winH, -0.18);
-    rimArch.rotation.y = Math.PI;
-    wg.add(jL, jR, sill, rimArch);
-
-    // Vertical mullions (2 crisp white verticals) + horizontal transoms (3 bars)
-    const mullGeo = new THREE.BoxGeometry(0.14, winH + archR * 0.85, 0.28);
-    for (const mx of [-0.55, 0.55]) {
-      const m = new THREE.Mesh(mullGeo, white);
-      m.position.set(mx, (winH + archR * 0.85) / 2, -0.1);
-      wg.add(m);
-    }
-    const transGeo = new THREE.BoxGeometry(winW - frameT, 0.16, 0.28);
-    for (const ty of [winH * 0.33, winH * 0.66, winH]) {
-      const t = new THREE.Mesh(transGeo, white);
-      t.position.set(0, ty, -0.1);
-      wg.add(t);
-    }
-    g.add(wg);
-  }
-
-  // 2. Classical whiteTrim portico: steps -> column bases -> shafts -> capitals -> flush entablature -> flush pediment
-  const portico = new THREE.Group();
-  portico.position.set(cx, 0, northZ);
-
-  // Broad limestone front steps (top of step platform = y = 1.1 m)
-  const step1 = new THREE.Mesh(new THREE.BoxGeometry(28.5, 0.55, 6.8), stepsMat);
-  step1.position.set(0, 0.275, -3.4);
-  const step2 = new THREE.Mesh(new THREE.BoxGeometry(26.8, 0.55, 5.2), stepsMat);
-  step2.position.set(0, 0.825, -2.6);
-  portico.add(step1, step2);
-
-  // Column heights computed directly so capitals meet entablature bottom with ZERO gap
-  const deckY = 1.1;
-  const entBottom = height - 1.6;
-  const entH = 1.6;
-  const entTop = entBottom + entH; // === height
-  const baseH = 0.55;
-  const capH = 0.6;
-  const shaftH = entBottom - deckY - baseH - capH;
-
-  const baseGeo = new THREE.BoxGeometry(1.55, baseH, 1.55);
-  const shaftGeo = new THREE.CylinderGeometry(0.54, 0.62, shaftH, 14);
-  const capGeo = new THREE.BoxGeometry(1.65, capH, 1.65);
-
-  for (let i = 0; i < 6; i++) {
-    const colX = -10.5 + i * 4.2;
-    const colZ = -3.8;
-    const cb = new THREE.Mesh(baseGeo, white);
-    cb.position.set(colX, deckY + baseH / 2, colZ);
-    const cs = new THREE.Mesh(shaftGeo, white);
-    cs.position.set(colX, deckY + baseH + shaftH / 2, colZ);
-    const cc = new THREE.Mesh(capGeo, white);
-    cc.position.set(colX, entBottom - capH / 2, colZ);
-    portico.add(cb, cs, cc);
-  }
-
-  // Entablature beam pressing flush onto column capitals & connecting cleanly into facade wall
-  const ent = new THREE.Mesh(new THREE.BoxGeometry(25.6, entH, 5.4), white);
-  ent.position.set(0, entBottom + entH / 2, -2.2);
-  portico.add(ent);
-
-  // Triangular pediment seated directly on entTop (y = entTop, zero gap!)
-  const pedShape = new THREE.Shape();
-  pedShape.moveTo(-13.4, 0);
-  pedShape.lineTo(13.4, 0);
-  pedShape.lineTo(0, 4.4);
-  pedShape.closePath();
-  const pedMesh = new THREE.Mesh(
-    new THREE.ExtrudeGeometry(pedShape, { depth: 5.2, bevelEnabled: false }),
-    [white, limestone]
-  );
-  pedMesh.position.set(0, entTop, -4.9);
-  portico.add(pedMesh);
-
-  // Signature multi-globe lampposts flanking Ellis plaza
-  const postGeo = new THREE.CylinderGeometry(0.11, 0.16, 4.6, 8);
-  const globeGeo = new THREE.SphereGeometry(0.28, 8, 6);
-  for (const lx of [-18, -13.5, 13.5, 18]) {
-    const lp = new THREE.Group();
-    lp.position.set(lx, 0, -8.5);
-    const pole = new THREE.Mesh(postGeo, iron);
-    pole.position.y = 2.3;
-    lp.add(pole);
-    const topGlobe = new THREE.Mesh(globeGeo, globeMat);
-    topGlobe.position.y = 4.95;
-    lp.add(topGlobe);
-    for (let k = 0; k < 4; k++) {
-      const a = (k / 4) * Math.PI * 2;
-      const gOrb = new THREE.Mesh(globeGeo, globeMat);
-      gOrb.position.set(Math.cos(a) * 0.55, 4.55, Math.sin(a) * 0.55);
-      lp.add(gOrb);
-    }
-    portico.add(lp);
-  }
-
-  g.add(portico);
-  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  return g;
-}
-
 /**
  * Lowry & Grand landmark 2 (P0 #3): Authentic Memorial Union Gothic Bell Tower & Pointed Archway.
  * Aligned directly to the track frame passing through the tower.
@@ -602,8 +443,8 @@ export function buildMemorialUnionArch(towerBBox, track, preset = 'afternoon') {
   g.name = 'MemorialUnionArch';
   const isLit = preset === 'night' || preset === 'dusk';
 
-  const stone = solid(PALETTE.limestone, { roughness: 0.78 });
-  const trim = solid(PALETTE.whiteTrim, { roughness: 0.74 });
+  const stone = wallMaterial('ashlar'); // rough-cut stone, as on the building wings
+  const trim = solid(0xe6dabd, { roughness: 0.78 });
   const glass = solid(PALETTE.glass, { roughness: 0.3 });
   const iron = solid(PALETTE.ironBlack, { roughness: 0.6 });
   const clockFaceMat = mat(`muClock:${isLit}`, () =>
@@ -627,12 +468,12 @@ export function buildMemorialUnionArch(towerBBox, track, preset = 'afternoon') {
   tower.rotation.y = Math.atan2(frame.tangent.x, frame.tangent.z);
 
   // 1. Extruded Gothic Pointed Arch Portal spanning across the road (local X = width, local Z = tunnel depth)
-  // Opening half-width = 6.9 m (strictly outside halfWidth 5.5 + curb 0.45 + 0.55 = 6.5 m!)
-  const portalHalfW = 10.6;
-  const openHalfW = 6.9;
-  const springY = 5.4;
-  const apexY = 9.2; // >= 6 m overhead clearance
-  const portalTopY = 14.5;
+  // Opening derives from the road: half-width + curb + trackside wall + 0.3 m air on each side.
+  const openHalfW = HALF_ROAD_WIDTH + CURB_W + 1.1;
+  const portalHalfW = openHalfW + 3.7;
+  const springY = 6.0;
+  const apexY = 10.8; // >= 6 m overhead clearance
+  const portalTopY = 16.0;
   const tunnelDepth = 12.6;
 
   const archShape = new THREE.Shape();
@@ -680,20 +521,20 @@ export function buildMemorialUnionArch(towerBBox, track, preset = 'afternoon') {
   belt.position.y = portalTopY + 0.35;
   tower.add(belt);
 
-  // 2. Square Gothic Bell Tower rising above the arch (y = 14.5 .. 43.0 m)
-  const shaftW = 16.4;
+  // 2. Square Gothic Bell Tower rising above the arch
+  const shaftW = portalHalfW * 2 - 4.8;
   const shaftD = tunnelDepth;
   const shaftH = 28.5;
-  const shaft = new THREE.Mesh(new THREE.BoxGeometry(shaftW, shaftH, shaftD), stone);
+  const shaft = new THREE.Mesh(createWorldUvBox(shaftW, shaftH, shaftD), stone);
   shaft.position.y = portalTopY + shaftH / 2;
   tower.add(shaft);
 
   // Stepped corner buttresses on all 4 corners (placed outside road at x = ±9.4 -> strictly outside corridor!)
-  const buttressGeo = new THREE.BoxGeometry(2.0, 43.2, 2.0);
-  for (const bx of [-8.8, 8.8]) {
+  const buttressGeo = createWorldUvBox(2.0, portalTopY + 28.7, 2.0);
+  for (const bx of [-(shaftW / 2 + 0.6), shaftW / 2 + 0.6]) {
     for (const bz of [-shaftD / 2, shaftD / 2]) {
       const bMesh = new THREE.Mesh(buttressGeo, stone);
-      bMesh.position.set(bx, 21.6, bz);
+      bMesh.position.set(bx, (portalTopY + 28.7) / 2, bz);
       tower.add(bMesh);
     }
   }
@@ -752,7 +593,7 @@ export function buildMemorialUnionArch(towerBBox, track, preset = 'afternoon') {
 
   // Parapet battlements along all 4 edges
   const merlonGeo = new THREE.BoxGeometry(1.1, 2.2, 0.9);
-  for (let mx = -6.0; mx <= 6.0; mx += 2.4) {
+  for (let mx = -(shaftW / 2 - 2.2); mx <= shaftW / 2 - 2.1; mx += 2.4) {
     for (const mz of [-shaftD / 2 + 0.2, shaftD / 2 - 0.2]) {
       const m = new THREE.Mesh(merlonGeo, stone);
       m.position.set(mx, crownY + 1.6, mz);
@@ -887,6 +728,31 @@ function buildWhiteRockM(cx, zNorth, zSouth, crestH, widthM, heightM, matWhite) 
  * - Faurot Field yard lines, Black & Gold endzones, South Scoreboard, 4 Light Towers
  * - Braking warning signs ahead of Rock M crest on Grand Tour.
  */
+function crowdTexture() {
+  return canvasTex(512, 256, (g, w, h) => {
+    const rows = 14, rh = h / rows;
+    let s = 77;
+    const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const shirts = ['#f1b82d', '#f1b82d', '#17181b', '#17181b', '#f4efe6', '#d9a020'];
+    const skin = ['#e0b48c', '#b98460', '#8a5a3c', '#f0cba6'];
+    for (let i = 0; i < rows; i++) {
+      g.fillStyle = i % 2 ? '#a9a498' : '#9d988c';
+      g.fillRect(0, i * rh, w, rh);
+      g.fillStyle = 'rgba(0,0,0,.28)';
+      g.fillRect(0, i * rh + rh - 3, w, 3);
+      for (let x = 4; x < w; x += 11) {
+        if (r() < 0.16) continue;
+        g.fillStyle = shirts[Math.floor(r() * shirts.length)];
+        g.fillRect(x, i * rh + 6, 8, rh - 8);
+        g.fillStyle = skin[Math.floor(r() * skin.length)];
+        g.fillRect(x + 2, i * rh + 1, 4.5, 5);
+      }
+    }
+    g.fillStyle = '#b9b3a6';
+    g.fillRect(0, 0, 12, h); // aisle stairs
+  });
+}
+
 export function buildMemorialStadium(stadiumBBox, track, preset = 'afternoon', showRockMWarning = false) {
   const g = new THREE.Group();
   g.name = 'MemorialStadium';
@@ -924,25 +790,61 @@ export function buildMemorialStadium(stadiumBBox, track, preset = 'afternoon', s
   // 1. East & West terraced concrete grandstands (strictly checked against track corridor!)
   const standLen = 160;
   const standCenterZ = fieldCenterZ - 4; // z ≈ 376..536 (clear of Mick Deaver Dr curve at z=546..570!)
+  const crowd = mat(`stadiumCrowd:${isLit}`, () => {
+    const map = crowdTexture();
+    return new THREE.MeshStandardMaterial({ map, roughness: 0.95, emissive: isLit ? 0xffffff : 0x000000, emissiveMap: map, emissiveIntensity: isLit ? 0.22 : 0 });
+  });
+  const pale = solid(0xcfc8b8, { roughness: 0.85 });
+  const glassMat = solid(PALETTE.glass, { roughness: 0.25, metalness: 0.2 });
+  const box = (m, w, h, d, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
   for (const side of [-1, 1]) {
-    for (let tier = 0; tier < 4; tier++) {
-      const w = 9.6;
-      const h = 5.8 + tier * 5.0;
-      const tx = fx + side * (50 + tier * 8.4);
-      // Universal corridor check: never place any stand tier overlapping any road segment
-      if (!track.isBoxClearOfCorridor(tx, standCenterZ, w, standLen, 1.2)) continue;
-      const stand = new THREE.Mesh(
-        new THREE.BoxGeometry(w, h, standLen),
-        tier % 2 === 0 ? concrete : darkConcrete
-      );
-      stand.position.set(tx, h / 2, standCenterZ);
-      g.add(stand);
+    // how deep can this stand be without touching a road?
+    let depth = 0;
+    for (let tier = 0; tier < 4 && track.isBoxClearOfCorridor(fx + side * (50 + tier * 8.4), standCenterZ, 9.6, standLen, 1.2); tier++) depth = 9.6 + tier * 8.4;
+    if (!depth) continue;
+    const x0 = 45.2, z0 = standCenterZ - standLen / 2, z1 = standCenterZ + standLen / 2;
+    // lower and upper bowl: raked seating with a walkway and a gold ribbon board between them
+    const split = depth > 20 ? 0.52 : 1;
+    const rake = (d0, y0, d1, y1) => {
+      const a = [fx + side * (x0 + d0), y0], b = [fx + side * (x0 + d1), y1];
+      const len = Math.hypot(d1 - d0, y1 - y0), pos = [], uv = [];
+      const P = [[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1]];
+      const U = [[0, 0], [0, len / 12], [standLen / 24, len / 12], [standLen / 24, 0]];
+      for (const k of side > 0 ? [0, 3, 2, 0, 2, 1] : [0, 1, 2, 0, 2, 3]) { pos.push(...P[k]); uv.push(...U[k]); }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.computeVertexNormals();
+      g.add(new THREE.Mesh(geo, crowd));
+    };
+    const dLow = depth * split - 1.5, yLow = 2.2 + dLow * 0.5;
+    box(concrete, 0.8, 2.2, standLen, fx + side * x0, 1.1, standCenterZ);
+    rake(0, 2.2, dLow, yLow);
+    let top = yLow;
+    if (split < 1) {
+      box(gold, 0.6, 1.5, standLen, fx + side * (x0 + dLow + 1.2), yLow + 3.3, standCenterZ);
+      box(darkConcrete, 0.5, 3, standLen, fx + side * (x0 + dLow + 1.8), yLow + 1.4, standCenterZ);
+      top = yLow + 4 + (depth - dLow - 1.5) * 0.66;
+      rake(dLow + 1.2, yLow + 4, depth, top);
     }
-    const rx = fx + side * 44.5;
-    if (track.isBoxClearOfCorridor(rx, standCenterZ, 1.2, standLen, 1.0)) {
-      const ribbon = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.4, standLen), gold);
-      ribbon.position.set(rx, 5.0, standCenterZ);
-      g.add(ribbon);
+    // outside wall: concrete frame with open arches between the piers, as seen from the road
+    const xb = fx + side * (x0 + depth);
+    box(darkConcrete, 0.5, top, standLen, xb, top / 2, standCenterZ);
+    for (let z = z0; z <= z1 + 0.1; z += 10) box(pale, 1.6, top + 1.2, 1.4, xb + side * 0.6, (top + 1.2) / 2, z);
+    for (const y of [5.2, top * 0.62, top]) box(pale, 1.2, 0.8, standLen, xb + side * 0.5, y, standCenterZ);
+    box(gold, 0.3, 1.2, standLen, xb + side * 1.2, top - 1.6, standCenterZ);
+    for (const z of [z0, z1]) {
+      const sh = new THREE.Shape();
+      sh.moveTo(side * x0, 0); sh.lineTo(side * (x0 + depth), 0); sh.lineTo(side * (x0 + depth), top); sh.lineTo(side * (x0 + dLow), yLow); sh.lineTo(side * x0, 2.2); sh.closePath();
+      const end = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.6, bevelEnabled: false }), concrete);
+      end.position.set(fx, 0, z - 0.3);
+      g.add(end);
+    }
+    // press box and suites on the west side
+    if (side < 0 && depth > 20) {
+      box(glassMat, 7, 5.4, standLen * 0.62, xb + 2.4, top + 3.2, standCenterZ);
+      box(black, 8.4, 1.4, standLen * 0.64, xb + 2.4, top + 6.4, standCenterZ);
+      box(gold, 8.6, 0.5, standLen * 0.645, xb + 2.4, top + 0.4, standCenterZ);
     }
   }
 
@@ -1018,7 +920,7 @@ export function buildMemorialStadium(stadiumBBox, track, preset = 'afternoon', s
     const sbFrame = new THREE.Mesh(new THREE.BoxGeometry(54, 24, 3.2), black);
     sbFrame.position.set(0, 32, 5.4);
     const sbBorder = new THREE.Mesh(new THREE.BoxGeometry(56, 26, 2.2), gold);
-    sbBorder.position.set(0, 32, 5.9);
+    sbBorder.position.set(0, 32, 6.2);
     const sbScreenMat = mat(`scoreboardMat:${isLit}`, () =>
       new THREE.MeshStandardMaterial({
         map: scoreboardTexture(),
@@ -1044,14 +946,15 @@ export function buildMemorialStadium(stadiumBBox, track, preset = 'afternoon', s
 
   // West main hillside carrying the giant Rock "M" (clear outside pylons at fx - 7.4)
   const westXMin = fx - 52;
-  const westXMax = fx - 8.4;
+  const chuteHalf = HALF_ROAD_WIDTH + CURB_W + 1.3; // pylons sit just outside the trackside wall
+  const westXMax = fx - chuteHalf - 1.0;
   if (track.isBoxClearOfCorridor((westXMin + westXMax) / 2, (zNorth + zSouth) / 2, westXMax - westXMin, zSouth - zNorth, 0.6)) {
     g.add(buildSouthFacingSlopeMesh(westXMin, westXMax, zNorth, zSouth, crestH, grassSlope));
     g.add(buildWhiteRockM((westXMin + westXMax) / 2, zNorth, zSouth, crestH, 30, 24, whiteStone));
   }
 
   // Matching East south-facing lush green hillside framing the jump chute (clear outside pylons at fx + 7.4)
-  const eastXMin = fx + 8.4;
+  const eastXMin = fx + chuteHalf + 1.0;
   const eastXMax = fx + 45;
   if (track.isBoxClearOfCorridor((eastXMin + eastXMax) / 2, (zNorth + zSouth) / 2, eastXMax - eastXMin, zSouth - zNorth, 0.6)) {
     g.add(buildSouthFacingSlopeMesh(eastXMin, eastXMax, zNorth, zSouth, crestH, grassSlope));
@@ -1063,7 +966,7 @@ export function buildMemorialStadium(stadiumBBox, track, preset = 'afternoon', s
 
   // Gold launch pylons framing the Rock M take-off crest (strictly outside corridor at ±7.4 m)
   for (const s of [-1, 1]) {
-    const px = fx + s * 7.4;
+    const px = fx + s * chuteHalf;
     if (track.isBoxClearOfCorridor(px, launchZ, 1.2, 1.2, 0.6)) {
       const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.95, 4.4, 0.95), gold);
       pylon.position.set(px, 2.2, launchZ);

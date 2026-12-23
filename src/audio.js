@@ -22,7 +22,6 @@ export function createAudio() {
   let ambTimer = null;
   let ambNodes = [];
   let ambKey = '';
-  const prev = { tier: 0, drifting: false, boosting: false, airborne: false, surface: 'road', manualNitro: false };
   const fileTracks = {};
   let activeFile = null;
   let hidden = false;
@@ -185,14 +184,42 @@ export function createAudio() {
     wnG.gain.value = 0;
     wn.connect(wnBp).connect(wnG).connect(sfxBus);
 
-    for (const n of [o1, o2, sub, lfo, sq, sqTone, nr, gr, wn]) n.start();
-    engine = { o1, o2, sub, lp, out, lfo, sqBp, sqG, sqTone, sqToneG, nrBp, nrG, grG, wnG, wnBp };
+    // turbo whine while boosting
+    const wh = ctx.createOscillator();
+    wh.type = 'sine';
+    wh.frequency.value = 1800;
+    const whG = ctx.createGain();
+    whG.gain.value = 0;
+    wh.connect(whG).connect(sfxBus);
+
+    // wall scrape: gritty metallic noise
+    const sc = noiseSrc();
+    const scBp = ctx.createBiquadFilter();
+    scBp.type = 'bandpass';
+    scBp.frequency.value = 2600;
+    scBp.Q.value = 3;
+    const scG = ctx.createGain();
+    scG.gain.value = 0;
+    sc.connect(scBp).connect(scG).connect(sfxBus);
+
+    // rival engine (nearest rival, distance-attenuated, panned by nothing: keeps it cheap)
+    const ro = ctx.createOscillator();
+    ro.type = 'sawtooth';
+    const rlp = ctx.createBiquadFilter();
+    rlp.type = 'lowpass';
+    rlp.frequency.value = 700;
+    const rG = ctx.createGain();
+    rG.gain.value = 0;
+    ro.connect(rlp).connect(rG).connect(sfxBus);
+
+    for (const n of [o1, o2, sub, lfo, sq, sqTone, nr, gr, wn, wh, sc, ro]) n.start();
+    engine = { o1, o2, sub, lp, out, lfo, sqBp, sqG, sqTone, sqToneG, nrBp, nrG, grG, wnG, wnBp, wh, whG, scBp, scG, ro, rlp, rG };
   }
 
   function silenceCar() {
     if (!engine) return;
     const t = ctx.currentTime;
-    for (const g of [engine.out, engine.sqG, engine.sqToneG, engine.nrG, engine.grG, engine.wnG]) g.gain.setTargetAtTime(0, t, 0.08);
+    for (const g of [engine.out, engine.sqG, engine.sqToneG, engine.nrG, engine.grG, engine.wnG, engine.whG, engine.scG, engine.rG]) g.gain.setTargetAtTime(0, t, 0.08);
   }
 
   /** Called every frame while a race is on screen. */
@@ -215,38 +242,54 @@ export function createAudio() {
     engine.out.gain.setTargetAtTime(0.085 + 0.07 * thr + 0.05 * sp + 0.04 * boost, t, 0.07);
 
     const drifting = s.isDrifting && !s.isAirborne;
-    engine.sqG.gain.setTargetAtTime(drifting ? 0.11 + 0.03 * s.driftTier : 0, t, drifting ? 0.03 : 0.06);
+    engine.sqG.gain.setTargetAtTime(drifting ? 0.13 + 0.04 * s.driftTier : 0, t, drifting ? 0.03 : 0.06);
     engine.sqBp.frequency.setTargetAtTime(1300 + 260 * s.driftTier + Math.random() * 180, t, 0.05);
     engine.sqToneG.gain.setTargetAtTime(drifting ? 0.012 + 0.006 * s.driftTier : 0, t, 0.05);
     engine.sqTone.frequency.setTargetAtTime(1050 + 140 * s.driftTier + Math.sin(t * 31) * 40, t, 0.03);
 
-    engine.nrG.gain.setTargetAtTime(boost ? 0.16 : 0, t, boost ? 0.04 : 0.15);
+    engine.nrG.gain.setTargetAtTime(boost ? (s.manualNitro ? 0.22 : 0.17) : 0, t, boost ? 0.04 : 0.15);
+    engine.whG.gain.setTargetAtTime(boost ? 0.028 : 0, t, boost ? 0.05 : 0.2);
+    engine.wh.frequency.setTargetAtTime(boost ? 1900 + 900 * Math.min(1, sp) : 1500, t, 0.25);
+    const scrape = s.wallContact > 0 && Math.abs(s.speed) > 4 ? Math.min(1, Math.abs(s.speed) / 26) * (0.5 + 0.5 * s.wallContact) : 0;
+    engine.scG.gain.setTargetAtTime(scrape * 0.22, t, scrape ? 0.02 : 0.08);
+    engine.scBp.frequency.setTargetAtTime(1800 + 1600 * Math.random(), t, 0.03);
     engine.nrBp.frequency.setTargetAtTime(380 + Math.random() * 240, t, 0.05);
     const rough = (s.surface === 'grass' || s.surface === 'offtrack') && !s.isAirborne ? 1 : 0;
     engine.grG.gain.setTargetAtTime(rough * Math.min(1, sp * 1.4) * 0.5, t, 0.06);
     engine.wnG.gain.setTargetAtTime(0.012 + 0.06 * sp * sp, t, 0.2);
     engine.wnBp.frequency.setTargetAtTime(600 + 900 * sp, t, 0.2);
-
-    // edge-triggered one-shots
-    if (s.isDrifting && s.driftTier > prev.tier) sfx('tier', { tier: s.driftTier });
-    if (prev.drifting && !s.isDrifting && prev.tier > 0 && !s.isAirborne) sfx('turbo', { tier: prev.tier });
-    const manual = s.isBoosting && input.nitro;
-    if (manual && !prev.manualNitro) sfx('nitro');
-    if (s.isAirborne && !prev.airborne) sfx('jump');
-    if (!s.isAirborne && prev.airborne) sfx('land');
-    if (s.impact > 2.5) {
-      sfx('hit', { power: Math.min(1, s.impact / 18) });
-    }
-    s.impact = 0;
-    prev.tier = s.isDrifting ? s.driftTier : 0;
-    prev.drifting = s.isDrifting;
-    prev.boosting = s.isBoosting;
-    prev.manualNitro = manual;
-    prev.airborne = s.isAirborne;
   }
 
-  function resetCarEdges() {
-    Object.assign(prev, { tier: 0, drifting: false, boosting: false, airborne: false, manualNitro: false });
+  /** One-shot kart events (car.js `state.events`). */
+  function carEvent(ev) {
+    switch (ev.type) {
+      case 'drift':
+        return sfx('driftStart');
+      case 'hit':
+        return ev.loss > 2.5 ? sfx('hit', { power: Math.min(1, ev.loss / 18) }) : undefined;
+      case 'tier':
+      case 'turbo':
+      case 'nitro':
+      case 'jump':
+      case 'land':
+      case 'bump':
+        return sfx(ev.type, ev);
+    }
+  }
+
+  /** Shared voice for the nearest rival kart: louder when close, pitch follows its speed. */
+  function updateRival(rs, dist) {
+    if (!ctx || !engine) return;
+    const t = ctx.currentTime;
+    if (!rs) {
+      engine.rG.gain.setTargetAtTime(0, t, 0.1);
+      return;
+    }
+    const sp = Math.min(1.25, Math.abs(rs.speed) / 30.5);
+    const near = Math.max(0, 1 - dist / 45);
+    engine.ro.frequency.setTargetAtTime(52 + 120 * sp + (rs.isBoosting ? 24 : 0), t, 0.08);
+    engine.rlp.frequency.setTargetAtTime(400 + 1400 * sp * near, t, 0.1);
+    engine.rG.gain.setTargetAtTime(0.06 * near * near, t, 0.1);
   }
 
   /* ---------------- one-shots ---------------- */
@@ -421,21 +464,39 @@ export function createAudio() {
       case 'record':
         [84, 88, 91, 96].forEach((n, i) => tone(NOTE(n), t + i * 0.07, 0.2, { type: 'triangle', gain: 0.08 }));
         break;
+      case 'driftStart':
+        noiseHit(t, 0.16, { freq: 2200, q: 4, gain: 0.08, sweepTo: 1500 });
+        tone(95, t, 0.08, { type: 'sine', gain: 0.12, slideTo: 60 }); // the hop landing
+        break;
       case 'tier': {
-        const base = [0, 76, 81, 88][o.tier || 1];
-        tone(NOTE(base), t, 0.09, { type: 'square', gain: 0.05 });
-        tone(NOTE(base + 7), t + 0.05, 0.14, { type: 'triangle', gain: 0.08 });
+        const k = o.tier || 1;
+        const base = [0, 76, 81, 88][k];
+        tone(NOTE(base), t, 0.09, { type: 'square', gain: 0.06 });
+        tone(NOTE(base + 7), t + 0.05, 0.16, { type: 'triangle', gain: 0.1 });
+        if (k >= 2) tone(NOTE(base + 12), t + 0.1, 0.2, { type: 'triangle', gain: 0.07 });
+        noiseHit(t, 0.18, { freq: 3000 + k * 800, q: 2, gain: 0.05 + k * 0.015 }); // spark crackle
         break;
       }
       case 'turbo': {
         const k = o.tier || 1;
-        noiseHit(t, 0.35 + k * 0.12, { freq: 400, sweepTo: 3200 + k * 600, q: 1.5, gain: 0.16 + k * 0.03 });
-        tone(140, t, 0.3 + k * 0.08, { type: 'sawtooth', gain: 0.05, slideTo: 420 + k * 60 });
+        // thump + rising whoosh + exhaust pops
+        tone(120, t, 0.16, { type: 'sine', gain: 0.22 + k * 0.05, slideTo: 45 });
+        noiseHit(t, 0.4 + k * 0.14, { freq: 400, sweepTo: 3400 + k * 700, q: 1.4, gain: 0.2 + k * 0.04 });
+        tone(140, t, 0.32 + k * 0.1, { type: 'sawtooth', gain: 0.06, slideTo: 440 + k * 80 });
+        for (let i = 0; i < 1 + k; i++) noiseHit(t + 0.06 + i * 0.07 + Math.random() * 0.02, 0.05, { freq: 600 + Math.random() * 400, q: 1, type: 'lowpass', gain: 0.18 });
+        break;
+      }
+      case 'bump': {
+        const p = o.power ?? 0.5;
+        tone(90, t, 0.14, { type: 'sine', gain: 0.18 + p * 0.18, slideTo: 50 });
+        noiseHit(t, 0.08, { freq: 1400, q: 1.2, gain: 0.1 + p * 0.12 });
+        tone(260, t, 0.06, { type: 'square', gain: 0.03 + p * 0.03, slideTo: 180 });
         break;
       }
       case 'nitro':
-        noiseHit(t, 0.5, { freq: 300, sweepTo: 2400, q: 1, gain: 0.2 });
-        tone(90, t, 0.4, { type: 'sawtooth', gain: 0.06, slideTo: 260 });
+        tone(70, t, 0.2, { type: 'sine', gain: 0.24, slideTo: 40 }); // ignition thump
+        noiseHit(t, 0.55, { freq: 300, sweepTo: 2600, q: 1, gain: 0.24 });
+        tone(90, t, 0.45, { type: 'sawtooth', gain: 0.07, slideTo: 280 });
         break;
       case 'jump':
         noiseHit(t, 0.5, { freq: 500, sweepTo: 1800, q: 0.8, gain: 0.1 });
@@ -725,8 +786,9 @@ export function createAudio() {
     },
     setAmbience,
     updateCar,
-    resetCarEdges,
     sfx,
+    updateRival,
+    carEvent,
     applySettings
   };
 }

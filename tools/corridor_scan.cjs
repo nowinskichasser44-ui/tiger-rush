@@ -5,19 +5,14 @@
 // Usage:  npm run dev
 //         node tools/corridor_scan.cjs [trackId|all] [baseUrl]
 // Needs the DEV hook window.__tr (see src/main.js). Exit code 0 = PASS.
-const { chromium } = require('playwright');
-const which = process.argv[2] || 'all';
-const base = process.argv[3] || 'http://localhost:5173/';
-const ALL = ['rec', 'quad', 'lowry', 'stadium', 'downtown', 'grand'];
+const { launch, openTrack, pool, trackList } = require('./lib.cjs');
+const base = process.argv[3] || 'http://localhost:5173';
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   let failed = 0;
-  for (const t of which === 'all' ? ALL : [which]) {
-    const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
-    await page.goto(`${base}?track=${t}`);
-    await page.waitForFunction(() => window.__tr, null, { timeout: 90000 });
-    await page.waitForTimeout(800);
+  await pool(trackList(process.argv[2]), async (t) => {
+    const page = await openTrack(browser, base, t);
     const hits = await page.evaluate(async () => {
       const THREE = await import('/node_modules/.vite/deps/three.js');
       const T = window.__tr;
@@ -25,7 +20,7 @@ const ALL = ['rec', 'quad', 'lowry', 'stadium', 'downtown', 'grand'];
       const carParts = new Set();
       T.car.visual?.root?.traverse?.((o) => carParts.add(o));
       const targets = [];
-      T.scene.traverse((o) => { if (o.isMesh && !o.material.transparent && !carParts.has(o)) targets.push(o); });
+      T.scene.traverse((o) => { if (o.isMesh && o.name !== 'Sky' && !o.material.transparent && !carParts.has(o)) targets.push(o); });
       for (let i = 0; i < n; i += 2) {
         const f = F[i];
         const L = -(f.leftOffset ?? -T.track.halfWidth), R = f.rightOffset ?? T.track.halfWidth;
@@ -54,8 +49,8 @@ const ALL = ['rec', 'quad', 'lowry', 'stadium', 'downtown', 'grand'];
     console.log(`${t.padEnd(9)} ${clusters.length ? 'FAIL' : 'PASS'}  blocked samples: ${hits.length}`);
     for (const c of clusters) console.log(`   map (${c.at}) over ~${(c.end - c.start) * 2 + 2} m: ${[...c.objs].join(', ')}`);
     if (clusters.length) failed++;
-    await page.close();
-  }
+    await page.context().close();
+  });
   await browser.close();
   process.exit(failed ? 1 : 0);
 })();

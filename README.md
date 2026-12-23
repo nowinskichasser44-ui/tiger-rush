@@ -1,6 +1,6 @@
-# Tiger Rush · Mizzou 校园街机赛车（v0.5.1）
+# Tiger Rush · Mizzou 校园街机赛车（v0.6.0）
 
-Vite 6 + Three.js 0.170，全程序化美术与音效。6 条赛道全部可玩，8 种界面语言，电脑和手机都能玩。
+Vite 6 + Three.js 0.170，全程序化美术与音效。6 条赛道、2 个电脑对手（Easy / Normal / Hard）加计时赛，8 种界面语言，电脑和手机都能玩。
 
 ## 运行
 
@@ -22,7 +22,7 @@ npm run build:deploy
 
 | 文件 | 说明 |
 |---|---|
-| `index.html` | 整个游戏（约 1.7 MB，JS / CSS / 字体 / 地图数据全部内联）。**只上传这一个文件也能玩**，本地双击也能打开 |
+| `index.html` | 整个游戏（约 1.8 MB，JS / CSS / 字体 / 地图数据全部内联）。**只上传这一个文件也能玩**，本地双击也能打开 |
 | `manifest.webmanifest`、`brand/` | 可选：手机“添加到主屏幕”的图标与全屏横屏设置；`brand/mizzou-logo.png` 放官方 Logo |
 | `audio/` | 可选：放 `menu-theme.mp3`、`race-theme.mp3` 正版音乐 |
 | `source/` | 源码快照 |
@@ -35,6 +35,7 @@ npm run build:deploy
 - **iPhone**：Safari 打开 → 分享 → “添加到主屏幕”，从主屏幕图标进入就是全屏横屏。iPhone 侧边静音键打开时网页游戏没有声音（系统规则）。
 - **安卓**：Chrome 打开，点选赛道时自动全屏并锁定横屏。
 - 画质默认“自动”：会根据实际帧率自动调整清晰度；也可以在设置里固定为高 / 中 / 低。
+- 真机测性能：网址后加 `?debug=1`（例如 `.../tiger-rush/?debug=1`），比赛时左上角显示 `帧率 FPS · 渲染调用 DC · 像素比 px`。
 
 ## 操作
 
@@ -63,13 +64,27 @@ English（默认）、简体中文、繁體中文、Español、Français、Deuts
 | `public/audio/menu-theme.mp3` | 封面/选赛道音乐，替换合成鼓乐 |
 | `public/audio/race-theme.mp3` | 比赛音乐 |
 
+## 代码结构
+
+| 位置 | 内容 |
+|---|---|
+| `src/main.js` | 页面外壳：菜单、设置、切换赛道 |
+| `src/game/` | 比赛本身：固定步长循环、规则、进度、建场景、HUD 与特效 |
+| `src/car.js`、`walls.js`、`ai.js`、`difficulty.js` | 赛车物理、护栏碰撞、对手、难度参数 |
+| `src/world.js`、`buildings.js`、`architecture.js`、`site.js`、`props.js` | 校园：地面、楼体、建筑构件、空地布置、地标 |
+| `src/track.js`、`style.js`、`fx.js`、`audio.js` | 赛道、材质与光照、特效、音效 |
+
 ## 测试
 
+先在另一个终端运行 `npm run dev`；第一次需要 `npx playwright install chromium`。
+
 ```bash
-npm run test:i18n                                  # 8 种语言键值、占位符、检查点数量
-npx playwright install chromium                    # 一次即可
-npm run test:drive -- quad http://localhost:5173/  # 自动驾驶跑完整场
-npm run test:corridor -- all http://localhost:5173/ # 6 条赛道走廊零阻挡扫描
+npm run test:i18n                                   # 8 种语言键值、占位符
+npm run test:drive -- all http://localhost:5173     # 自动驾驶跑完整场
+npm run test:corridor -- all http://localhost:5173  # 赛道走廊零阻挡扫描
+npm run test:walls -- all http://localhost:5173 30  # 乱开 30 分钟（模拟时间），检查会不会出界
+npm run test:ai -- http://localhost:5173 40         # 各难度模拟胜率
+node tools/playthrough.cjs http://localhost:5173 shots  # 电脑 + 手机完整流程并截图
 ```
 
 ## 文档

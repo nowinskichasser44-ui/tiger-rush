@@ -61,7 +61,7 @@ export const PALETTE = {
   barrierWhite: 0xeee8dc,
 
   // Architecture
-  redBrick: 0xa5492f,
+  redBrick: 0x9b5240,
   limestone: 0xd8caa8,
   whiteTrim: 0xf4efe6,
   columnsStone: 0xece3cf,
@@ -151,7 +151,7 @@ function rng(seed) {
   };
 }
 
-function canvasTex(w, h, draw, { repeat = true, flipY = true } = {}) {
+export function canvasTex(w, h, draw, { repeat = true, flipY = true } = {}) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -216,8 +216,153 @@ const FACADES = {
     band: PALETTE.fillerGreyBand,
     brick: false,
     tall: false
-  }
+  },
+  // v0.6 campus variety (DESIGN §3.1): arched Victorian brick, tan brick, deep-red paired
+  // windows, Collegiate Gothic stone, and modern ribbon-window blocks.
+  brick_arched: {
+    wall: 0x984d3b,
+    frame: PALETTE.whiteTrim,
+    glass: PALETTE.glass,
+    band: 0xa95f49,
+    brick: true,
+    tall: true,
+    win: 'arch'
+  },
+  brick_tan: {
+    wall: 0xc79a6b,
+    frame: 0xf1ead8,
+    glass: PALETTE.glass,
+    band: 0xd8b48a,
+    brick: true,
+    tall: false,
+    win: 'rect'
+  },
+  brick_dark: {
+    wall: 0x84402c,
+    frame: 0xe9dfcc,
+    glass: 0x26323d,
+    band: 0x93503a,
+    brick: true,
+    tall: false,
+    win: 'pair'
+  },
+  stone_gothic: {
+    wall: 0xcbbd9b,
+    frame: 0x9f9172,
+    glass: 0x2b3640,
+    band: 0xdacfb4,
+    brick: false,
+    tall: true,
+    win: 'pointed'
+  },
+  modern: {
+    wall: 0xd6d1c6,
+    frame: 0x9a968e,
+    glass: 0x3b4d5c,
+    band: 0xe4e0d7,
+    brick: false,
+    tall: false,
+    win: 'ribbon'
+  },
+  // Plain walls: windows are modelled as geometry on top (src/architecture.js)
+  ashlar: { stones: [0xd9ccae, 0xcdbf9e, 0xe3d8bf, 0xc2b494, 0xd3c8b0], joint: 0xb3a686, course: 0.42, tile: 3 },
+  sandstone: { stones: [0xc9ab7c, 0xb8955f, 0xd6bd92, 0xa98a5c, 0xcdb487, 0xbda27a], joint: 0x9b8159, course: 0.38, tile: 3 },
+  smooth_stone: { stones: [0xdccfb2, 0xd8caac, 0xdfd3b8], joint: 0xc4b695, course: 0.76, tile: 3 },
+  concrete: { stones: [0xb9b4a9, 0xb5b0a5], joint: 0x9d988e, course: 1.9, tile: 3 },
+  white_panel: { stones: [PALETTE.whiteTrim], joint: 0xe6dfd2, course: 1.27, tile: 1 },
+  garage: { wall: 0xc4beb2, frame: 0xa9a398, glass: 0x24282c, band: 0xd6d0c4, brick: false, tall: false, win: 'ribbon' }
 };
+
+/** Coursed stone without windows: random stone lengths and tones, `tile` x `tile` bays per repeat. */
+function stoneTexture(kind) {
+  const f = FACADES[kind];
+  const px = 128 * f.tile, py = 144 * f.tile, mx = px / (BAY * f.tile), my = py / (FLOOR * f.tile);
+  const t = canvasTex(px, py, (g, w, h) => {
+    const r = rng(kind.length * 733 + 5);
+    g.fillStyle = hex(f.joint);
+    g.fillRect(0, 0, w, h);
+    const rows = Math.round(h / (f.course * my)), rh = h / rows;
+    for (let i = 0; i < rows; i++) {
+      for (let x = 0; x < w; ) {
+        let len = f.course * (1.3 + r() * 2.4) * mx;
+        if (w - x - len < f.course * mx) len = w - x;
+        g.fillStyle = hex(f.stones[Math.floor(r() * f.stones.length)]);
+        g.fillRect(x + 1, i * rh + 1, len - 1.5, rh - 1.5);
+        g.fillStyle = `rgba(0,0,0,${r() * 0.07})`;
+        g.fillRect(x + 1, i * rh + rh * 0.6, len - 1.5, rh * 0.4 - 0.5);
+        x += len;
+      }
+    }
+  }, { flipY: false });
+  t.repeat.set(1 / (BAY * f.tile), 1 / (FLOOR * f.tile));
+  t.offset.set(0, -1 / (FLOOR * f.tile));
+  return t;
+}
+
+/** One window in a facade tile. Shapes: rect, arch (round head + keystone), pointed (Gothic), pair, ribbon. */
+function drawWindow(g, f, x, y, w, h, glassColor, cw) {
+  const shape = f.win || 'rect';
+  g.fillStyle = hex(f.frame);
+  if (shape === 'ribbon') {
+    // full-width glazing band with thin mullions
+    g.fillRect(0 + cw.x0, y - 3, cw.w, h + 6);
+    g.fillStyle = glassColor;
+    g.fillRect(cw.x0, y, cw.w, h);
+    g.fillStyle = hex(f.frame);
+    for (let mx = cw.x0; mx < cw.x0 + cw.w; mx += cw.w / 3) g.fillRect(mx, y, 2, h);
+    return;
+  }
+  if (shape === 'pair') {
+    const gap = Math.max(3, w * 0.12);
+    const hw = (w - gap) / 2;
+    g.fillRect(x - 4, y - 6, w + 8, 5); // shared lintel
+    for (const ox of [0, hw + gap]) {
+      g.fillStyle = hex(f.frame);
+      g.fillRect(x + ox - 2, y - 2, hw + 4, h + 5);
+      g.fillStyle = glassColor;
+      g.fillRect(x + ox, y, hw, h);
+    }
+    g.fillStyle = hex(f.frame);
+    g.fillRect(x - 3, y + h + 2, w + 6, 4); // sill
+    return;
+  }
+  const path = () => {
+    g.beginPath();
+    if (shape === 'arch') {
+      const r = w / 2;
+      g.moveTo(x, y + h);
+      g.lineTo(x, y + r);
+      g.arc(x + r, y + r, r, Math.PI, 0);
+      g.lineTo(x + w, y + h);
+    } else if (shape === 'pointed') {
+      g.moveTo(x, y + h);
+      g.lineTo(x, y + w * 0.7);
+      g.quadraticCurveTo(x, y, x + w / 2, y - w * 0.15);
+      g.quadraticCurveTo(x + w, y, x + w, y + w * 0.7);
+      g.lineTo(x + w, y + h);
+    } else {
+      g.rect(x, y, w, h);
+    }
+    g.closePath();
+  };
+  // frame: draw the shape enlarged
+  g.save();
+  g.translate(x + w / 2, y + h / 2);
+  g.scale((w + 10) / w, (h + 10) / h);
+  g.translate(-(x + w / 2), -(y + h / 2));
+  path();
+  g.fill();
+  g.restore();
+  g.fillStyle = glassColor;
+  path();
+  g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.12)';
+  g.fillRect(x, y + h * 0.35, w, h * 0.12);
+  g.fillStyle = hex(f.frame);
+  g.fillRect(x + w / 2 - 2, y + (shape === 'rect' ? 0 : w * 0.45), 4, h - (shape === 'rect' ? 0 : w * 0.45));
+  if (shape === 'arch') g.fillRect(x + w / 2 - 5, y - 9, 10, 9); // keystone
+  g.fillRect(x - 4, y + h + 3, w + 8, 4); // sill
+}
 export const FACADE_KINDS = Object.keys(FACADES);
 
 /**
@@ -227,6 +372,7 @@ export const FACADE_KINDS = Object.keys(FACADES);
 export function facadeTexture(kind, night = false) {
   return cached(`facade:${kind}:${night ? 'night' : 'day'}`, () => {
     const f = FACADES[kind] || FACADES.filler_grey;
+    if (f.stones) return stoneTexture(kind);
     if (!night) {
       const t = canvasTex(128, 144, (g, w, h) => {
         const r = rng(kind.length * 977);
@@ -245,6 +391,11 @@ export function facadeTexture(kind, night = false) {
         }
         g.fillStyle = hex(f.band);
         g.fillRect(0, 0, w, 8);
+        if (f.win) {
+          const ww = f.win === 'pair' ? 64 : f.tall ? 46 : 52;
+          const wh = f.win === 'ribbon' ? 56 : f.tall ? 90 : 74;
+          drawWindow(g, f, (w - ww) / 2, f.tall ? 30 : 38, ww, wh, hex(f.glass), { x0: 0, w });
+        } else {
         const ww = f.tall ? 44 : 52;
         const wh = f.tall ? 92 : 76;
         const wx = (w - ww) / 2;
@@ -258,6 +409,7 @@ export function facadeTexture(kind, night = false) {
         g.fillStyle = hex(f.frame);
         g.fillRect(wx + ww / 2 - 2, wy, 4, wh);
         g.fillRect(wx, wy + wh * 0.42, ww, 3);
+        }
       }, { flipY: false });
       t.repeat.set(1 / BAY, 1 / FLOOR);
       t.offset.set(0, -1 / FLOOR);
@@ -282,6 +434,10 @@ export function facadeTexture(kind, night = false) {
           const wh = f.tall ? 42 : 34;
           const wx = col * cw + (cw - ww) / 2;
           const wy = row * ch + (f.tall ? 11 : 15);
+          if (f.win) {
+            drawWindow(g, f, wx, wy, ww, wh, lit ? hex(PALETTE.windowLit) : hex(f.glass), { x0: col * cw, w: cw });
+            continue;
+          }
           g.fillStyle = hex(f.frame);
           g.fillRect(wx - 2, wy - 2, ww + 4, wh + 5);
           g.fillStyle = lit ? hex(PALETTE.windowLit) : hex(f.glass);
@@ -317,6 +473,11 @@ export function facadeEmissiveTexture(kind) {
           const wh = f.tall ? 42 : 34;
           const wx = col * cw + (cw - ww) / 2;
           const wy = row * ch + (f.tall ? 11 : 15);
+          if (f.win) {
+            const lf = { ...f, frame: 0x000000 };
+            drawWindow(g, lf, wx, wy, ww, wh, hex(PALETTE.windowLit), { x0: col * cw, w: cw });
+            continue;
+          }
           g.fillStyle = hex(PALETTE.windowLit);
           g.fillRect(wx, wy, ww, wh);
         }
@@ -349,7 +510,7 @@ export function clearCachedResources() {
 export function wallMaterial(kind, night = false) {
   const key = `wall:${kind}:${night ? 'night' : 'day'}`;
   return mat(key, () => {
-    if (night) {
+    if (night && !FACADES[kind]?.stones) {
       return new THREE.MeshStandardMaterial({
         map: facadeTexture(kind, true),
         emissive: PALETTE.windowLit,
@@ -367,6 +528,15 @@ export function wallMaterial(kind, night = false) {
   });
 }
 
+/** Pitched/flat roof & trim colours for the v0.6 building generator. */
+export const ROOF_COLORS = {
+  slate: PALETTE.slateRoof,
+  green: PALETTE.greenMetalRoof,
+  lead: PALETTE.leadRoof,
+  flat: PALETTE.flatRoof,
+  tar: 0x5d5a56,
+  copper: 0x5f8f7f
+};
 export function roofMaterial(kind) {
   const c =
     kind === 'red_brick' || kind === 'filler_brick'
@@ -652,8 +822,8 @@ const ATMOSPHERE_PRESETS = {
     sunDir: [-0.95, 0.21, 0.22], // ~12 deg low from west
     hemiSky: PALETTE.duskHemiSky,
     hemiGround: PALETTE.duskHemiGround,
-    hemiIntensity: 0.9,
-    exposure: 0.96
+    hemiIntensity: 1.25,
+    exposure: 1.06
   },
   night: {
     skyTop: PALETTE.nightSkyTop,
@@ -694,6 +864,7 @@ export function setupAtmosphere(scene, renderer, preset = 'afternoon', { shadows
       'uniform vec3 top; uniform vec3 horizon; varying vec3 vP; void main(){ float k = smoothstep(-0.05, 0.55, vP.y); gl_FragColor = vec4(mix(horizon, top, k), 1.0); }'
   });
   const sky = new THREE.Mesh(skyGeo, skyMat);
+  sky.name = 'Sky';
   sky.renderOrder = -1;
   sky.frustumCulled = false;
   sky.onBeforeRender = (_r, _s, cam) => {
@@ -725,8 +896,13 @@ export function setupAtmosphere(scene, renderer, preset = 'afternoon', { shadows
 
   const sunDir = new THREE.Vector3(...cfg.sunDir).normalize();
 
+  // nothing can be seen past the fog, so nothing past it is drawn
+  const viewDistance = cfg.fogFar + 40;
+  sky.scale.setScalar((viewDistance * 0.9) / 1500);
+
   return {
     preset,
+    viewDistance,
     isNight: preset === 'night',
     isDusk: preset === 'dusk',
     sky,

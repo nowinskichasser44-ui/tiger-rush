@@ -11,14 +11,16 @@ import {
   leadInTexture,
   solid
 } from './style.js';
+import { WALL_GAP, endBox, buildWallLines, createWallCollider, buildWallMeshes } from './walls.js';
 
-export const ROAD_WIDTH = 11.0;
+export const ROAD_WIDTH = 14.0; // v0.6: was 11 m
 export const HALF_ROAD_WIDTH = ROAD_WIDTH / 2;
 export const CURB_W = 0.45;
 const CURB_H = 0.18;
 const FRAME_SPACING = 2.0;
 const CORNER_BUFFER_EXTRA = 3.0; // +3 m outer runoff on sharp asphalt city corners
-const CORRIDOR_MARGIN = CURB_W + 0.55; // halfWidth + curb + 0.55 m clearance
+const CORRIDOR_MARGIN = CURB_W + WALL_GAP + 0.75; // curb + wall line + wall thickness + clearance
+export const LEAD_HALF = 6.0; // lap-1 lead-in (Tiger Walk) half width
 
 function makeFrames(points2D, closed) {
   const curve = new THREE.CatmullRomCurve3(
@@ -302,112 +304,6 @@ function curb(frames, sideSign, closed, skip) {
 }
 
 /**
- * Build data-driven protective barriers from track.frames:
- * - Outer red/white barriers on widened sharp asphalt city corners
- * - Inner white/gold low walls on tight campus brick bends (replacing hardcoded MU barrierPts)
- * Every barrier segment is verified to stay strictly outside the drivable road corridor.
- */
-function buildTrackBarriers(frames, closed, isNight, skip) {
-  const group = new THREE.Group();
-  const barrierEdges = [];
-  const n = frames.length;
-  const last = closed ? n : n - 1;
-
-  const postGeo = new THREE.BoxGeometry(0.22, 1.05, 0.22);
-  postGeo.translate(0, 0.525, 0);
-  const railMat = solid(PALETTE.barrierRed, {
-    roughness: 0.65,
-    emissive: isNight ? PALETTE.barrierRed : 0x000000,
-    emissiveIntensity: isNight ? 0.25 : 0
-  });
-  const whiteMat = solid(PALETTE.barrierWhite, {
-    roughness: 0.65,
-    emissive: isNight ? PALETTE.barrierWhite : 0x000000,
-    emissiveIntensity: isNight ? 0.2 : 0
-  });
-  const goldCapMat = solid(PALETTE.gold, {
-    roughness: 0.55,
-    emissive: isNight ? PALETTE.gold : 0x000000,
-    emissiveIntensity: isNight ? 0.25 : 0
-  });
-  const postMat = solid(PALETTE.ironBlack, { roughness: 0.6 });
-
-  for (let i = 0; i < last; i++) {
-    const a = frames[i];
-    const b = frames[(i + 1) % n];
-    if (skip && (skip(a) || skip(b))) continue;
-
-    // 1. Outer sharp asphalt corner barriers
-    if (a.outerBarrierSide && a.outerBarrierSide === b.outerBarrierSide) {
-      const s = a.outerBarrierSide;
-      const oa = (s < 0 ? a.leftOffset : a.rightOffset) + s * (CURB_W + 0.45);
-      const ob = (s < 0 ? b.leftOffset : b.rightOffset) + s * (CURB_W + 0.45);
-      const ax = a.pos.x + a.right.x * oa;
-      const az = a.pos.z + a.right.z * oa;
-      const bx = b.pos.x + b.right.x * ob;
-      const bz = b.pos.z + b.right.z * ob;
-      const len = Math.hypot(bx - ax, bz - az);
-      const edgeDot = (bx - ax) * a.tangent.x + (bz - az) * a.tangent.z;
-      if (len >= 0.2 && edgeDot > 0.15) {
-        const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
-        if (distToAnyFrame(frames, closed, mx, mz) >= HALF_ROAD_WIDTH + 0.35) {
-          const rail = new THREE.Mesh(
-            new THREE.BoxGeometry(0.26, 0.62, len + 0.08),
-            i % 2 === 0 ? railMat : whiteMat
-          );
-          rail.position.set(mx, 0.68, mz);
-          rail.rotation.y = Math.atan2(bx - ax, bz - az);
-          rail.castShadow = true;
-          group.add(rail);
-
-          if (i % 2 === 0) {
-            const post = new THREE.Mesh(postGeo, postMat);
-            post.position.set(ax, 0, az);
-            group.add(post);
-          }
-          barrierEdges.push([ax, az, bx, bz]);
-        }
-      }
-    }
-
-    // 2. Inner tight campus brick corner barriers (derived directly from track.frames)
-    if (a.innerBarrierSide && a.innerBarrierSide === b.innerBarrierSide) {
-      const s = a.innerBarrierSide;
-      const oa = (s < 0 ? a.leftOffset : a.rightOffset) + s * (CURB_W + 0.5);
-      const ob = (s < 0 ? b.leftOffset : b.rightOffset) + s * (CURB_W + 0.5);
-      const ax = a.pos.x + a.right.x * oa;
-      const az = a.pos.z + a.right.z * oa;
-      const bx = b.pos.x + b.right.x * ob;
-      const bz = b.pos.z + b.right.z * ob;
-      const len = Math.hypot(bx - ax, bz - az);
-      const edgeDot = (bx - ax) * a.tangent.x + (bz - az) * a.tangent.z;
-      if (len >= 0.2 && edgeDot > 0.15) {
-        const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
-        // Strict corridor clearance check (must stay completely outside halfWidth + 0.45 m)
-        if (
-          distToAnyFrame(frames, closed, ax, az) >= HALF_ROAD_WIDTH + 0.45 &&
-          distToAnyFrame(frames, closed, bx, bz) >= HALF_ROAD_WIDTH + 0.45 &&
-          distToAnyFrame(frames, closed, mx, mz) >= HALF_ROAD_WIDTH + 0.45
-        ) {
-          const yaw = Math.atan2(bx - ax, bz - az);
-          const wall = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.88, len + 0.1), whiteMat);
-          wall.position.set(mx, 0.44, mz);
-          wall.rotation.y = yaw;
-          wall.castShadow = true;
-          const cap = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.14, len + 0.1), goldCapMat);
-          cap.position.set(mx, 0.94, mz);
-          cap.rotation.y = yaw;
-          group.add(wall, cap);
-          barrierEdges.push([ax, az, bx, bz]);
-        }
-      }
-    }
-  }
-
-  return { group, barrierEdges };
-}
-
-/**
  * Build 2D map-space (x, y) corridor quads for polygon-clipping subtraction from buildings.
  * Covers [leftOffset - CORRIDOR_MARGIN, rightOffset + CORRIDOR_MARGIN] along every segment.
  */
@@ -451,7 +347,7 @@ function buildCorridorQuads(frames, closed, leadFrames) {
 
   if (leadFrames && leadFrames.length >= 2) {
     for (let i = 0; i < leadFrames.length - 1; i++) {
-      addQuad(leadFrames[i], leadFrames[i + 1], -5.8, 5.8, -5.8, 5.8);
+      addQuad(leadFrames[i], leadFrames[i + 1], -(LEAD_HALF + 1.6), LEAD_HALF + 1.6, -(LEAD_HALF + 1.6), LEAD_HALF + 1.6);
     }
   }
 
@@ -495,7 +391,7 @@ function startGantry(frame, isNight) {
   g.position.copy(frame.pos);
   g.rotation.y = Math.atan2(frame.tangent.x, frame.tangent.z);
   const black = solid(PALETTE.black, { roughness: 0.5 });
-  const span = HALF_ROAD_WIDTH + 1.2;
+  const span = HALF_ROAD_WIDTH + CURB_W + WALL_GAP + 0.75; // legs stand just behind the walls
   for (const s of [-1, 1]) {
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.7, 7.2, 0.7), black);
     leg.position.set(s * span, 3.6, 0);
@@ -620,7 +516,7 @@ export function buildTrack(scene, data, { isNight = false } = {}) {
       new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })
     );
     const leadMesh = new THREE.Mesh(
-      strip(lead.frames, 0, lead.frames.length - 1, -4.5, 4.5, 0.09, false, lead.totalLength, 9),
+      strip(lead.frames, 0, lead.frames.length - 1, -LEAD_HALF, LEAD_HALF, 0.09, false, lead.totalLength, 9),
       leadMat
     );
     lead.mesh = leadMesh;
@@ -694,10 +590,96 @@ export function buildTrack(scene, data, { isNight = false } = {}) {
   group.add(new THREE.Mesh(curb(frames, -1, isClosed, leftSkip), curbMat));
   group.add(new THREE.Mesh(curb(frames, 1, isClosed, rightSkip), curbMat));
 
-  // Data-driven outer (asphalt) & inner (tight brick) barriers
-  const barrierSkip = (f) => mergeAt && f.pos.distanceTo(mergeAt) < mergeGap + 8;
-  const barriers = buildTrackBarriers(frames, isClosed, isNight, barrierSkip);
-  group.add(barriers.group);
+  // Continuous trackside walls (v0.6). Where the lap-1 lead-in crosses the wall line the wall
+  // is a gate: open during the lead-in, closed afterwards so the infield is never a shortcut.
+  // lead-in segments that already run on the main road don't open any wall
+  const offRoadLead = lead
+    ? lead.frames.map((f) => {
+        const r = getNearestTrackFrame(f.pos.x, f.pos.z);
+        return r.dist > Math.max(-r.frame.leftOffset, r.frame.rightOffset) - 1.0;
+      })
+    : [];
+  const leadDist = (x, z) => {
+    if (!lead) return Infinity;
+    let best = Infinity;
+    const lf = lead.frames;
+    for (let i = 0; i < lf.length - 1; i++) {
+      if (!offRoadLead[i] && !offRoadLead[i + 1]) continue;
+      const r = closestPointOnSegment2D(x, z, lf[i].pos.x, lf[i].pos.z, lf[i + 1].pos.x, lf[i + 1].pos.z);
+      if (r.distSq < best) best = r.distSq;
+    }
+    return Math.sqrt(best);
+  };
+  const nearestMain = (x, z) => getNearestTrackFrame(x, z);
+  const gateTest = () => (f, x, z) => !!lead && leadDist(x, z) < LEAD_HALF + 1.2;
+  const wallLines = buildWallLines({
+    frames,
+    closed: isClosed,
+    curbW: CURB_W,
+    nearest: nearestMain,
+    gateLeft: gateTest(),
+    gateRight: gateTest()
+  });
+  // Lead-in walls: only solid while the lead-in is active; never on the main road.
+  if (lead) {
+    const lf = lead.frames;
+    for (const side of [-1, 1]) {
+      const pts = [];
+      const flushLead = () => {
+        if (pts.length >= 2) wallLines.push({ side, gate: false, lead: true, pts: pts.splice(0) });
+        else pts.length = 0;
+      };
+      for (const f of lf) {
+        const o = side * (LEAD_HALF + WALL_GAP);
+        const x = f.pos.x + f.right.x * o, z = f.pos.z + f.right.z * o;
+        const r = nearestMain(x, z);
+        const clear = r.dist >= Math.max(-r.frame.leftOffset, r.frame.rightOffset) + CURB_W + 2.0;
+        if (clear) pts.push({ x, z });
+        else flushLead();
+      }
+      flushLead();
+    }
+    // join the end of each lead-in rail to the main wall, so there is no gap beside the gate
+    const solid = wallLines.filter((L) => !L.gate && !L.lead).flatMap((L) => L.pts);
+    for (const L of wallLines.filter((l) => l.lead)) {
+      const end = L.pts[L.pts.length - 1];
+      let near = null, best = 14;
+      for (const q of solid) {
+        const d = Math.hypot(q.x - end.x, q.z - end.z);
+        if (d < best && lf.every((f) => Math.hypot(f.pos.x - q.x, f.pos.z - q.z) > LEAD_HALF - 0.6)) { best = d; near = q; }
+      }
+      if (near && best > 0.05) L.pts.push({ ...near });
+    }
+    wallLines.push(...endBox(lf[0], -7, LEAD_HALF + WALL_GAP, { lead: true }));
+  }
+  // inward normals: lead walls face the lead centreline, all others the main road
+  const walls = createWallCollider(wallLines, nearestMain, lead ? (x, z) => {
+    const lf = lead.frames;
+    let best = Infinity, bp = lf[0].pos;
+    for (let i = 0; i < lf.length - 1; i++) {
+      const r = closestPointOnSegment2D(x, z, lf[i].pos.x, lf[i].pos.z, lf[i + 1].pos.x, lf[i + 1].pos.z);
+      if (r.distSq < best) { best = r.distSq; bp = { x: r.cx, z: r.cy }; }
+    }
+    return { frame: { pos: bp } };
+  } : null);
+  let wallMeshes = null;
+  let leadActiveNow = false;
+  function buildWalls(opts) {
+    if (wallMeshes) return wallMeshes;
+    wallMeshes = buildWallMeshes(wallLines, { isNight, ...opts });
+    group.add(wallMeshes.group);
+    setLeadInActive(leadActiveNow);
+    return wallMeshes;
+  }
+  function setLeadInActive(active) {
+    active = !!active && !!lead;
+    leadActiveNow = active;
+    if (wallMeshes) {
+      wallMeshes.gateGroup.visible = !active;
+      wallMeshes.leadGroup.visible = active;
+    }
+  }
+  setLeadInActive(!!lead);
 
   // 5. Jump launch markers on tracks with `jumps` data (e.g. Rock M)
   const jumps = Array.isArray(data.jumps) ? data.jumps : [];
@@ -711,7 +693,7 @@ export function buildTrack(scene, data, { isNight = false } = {}) {
       const endIdx = frames.findIndex((f) => f.arcLen >= j.at_m + 6);
       if (startIdx >= 0 && endIdx > startIdx) {
         const m = new THREE.Mesh(
-          strip(frames, startIdx, endIdx, -4.6, 4.6, 0.11, false, totalLength, 7),
+          strip(frames, startIdx, endIdx, -(HALF_ROAD_WIDTH - 1.4), HALF_ROAD_WIDTH - 1.4, 0.11, false, totalLength, 7),
           jumpMat
         );
         group.add(m);
@@ -736,7 +718,7 @@ export function buildTrack(scene, data, { isNight = false } = {}) {
       visual = startGantry(frame, isNight);
       group.add(visual);
     } else if (!(idx === 0 && (hasLeadIn || !isClosed))) {
-      visual = flagPair(frame, HALF_ROAD_WIDTH + 1.0, isNight);
+      visual = flagPair(frame, HALF_ROAD_WIDTH + CURB_W + WALL_GAP + 0.6, isNight);
       group.add(visual);
     }
 
@@ -795,13 +777,14 @@ export function buildTrack(scene, data, { isNight = false } = {}) {
       const lf = lead.frames;
       for (let i = 0; i < lf.length - 1; i++) {
         const r = closestPointOnSegment2D(wx, wz, lf[i].pos.x, lf[i].pos.z, lf[i + 1].pos.x, lf[i + 1].pos.z);
-        if (r.distSq < 5.4 * 5.4) return { surface: 'tiger_walk', nearest };
+        if (r.distSq < (LEAD_HALF + 0.9) ** 2) return { surface: 'tiger_walk', nearest };
       }
     }
     return { surface: 'offtrack', nearest };
   }
 
   function updateTrackVisuals(t, activeIdx, leadInActive) {
+    if ((!!leadInActive && !!lead) !== leadActiveNow) setLeadInActive(leadInActive);
     if (lead) {
       lead.mesh.visible = leadInActive;
       lead.tex.offset.y = -((t * 1.2) % 1);
@@ -832,8 +815,13 @@ export function buildTrack(scene, data, { isNight = false } = {}) {
     nameCn: data.name || data.id,
     line2D: line,
     leadIn2D: leadPts,
+    leadFrames: lead ? lead.frames : null,
     jumps,
-    barrierEdges: barriers.barrierEdges,
+    barrierEdges: [],
+    walls,
+    wallLines,
+    buildWalls,
+    setLeadInActive,
     corridorQuads,
     isBoxClearOfCorridor,
     getNearestTrackFrame,

@@ -14,7 +14,8 @@ const DEFAULTS = {
   quality: 'auto', // auto | high | medium | low
   autoAccel: true,
   touchSize: 'm',
-  seenDriftTip: false
+  seenDriftTip: false,
+  difficulty: 'normal' // easy | normal | hard | tt (time trial, no rivals)
 };
 
 let data = { ...DEFAULTS };

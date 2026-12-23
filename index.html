@@ -17,6 +17,7 @@
 <body>
   <div id="app">
     <canvas id="game-canvas"></canvas>
+    <div id="fx-overlay" class="fx-overlay" aria-hidden="true"><div class="fx-speedlines"></div><div class="fx-flash"></div></div>
     <div id="vignette" class="vignette"></div>
 
     <!-- ===== Top-right bar (menus): sound + language ===== -->
@@ -77,6 +78,11 @@
             <div class="kicker-gold" data-i18n="select.kicker">TRACK SELECT</div>
             <h2 class="select-title" data-i18n="select.title">Choose your track</h2>
             <p class="select-sub" data-i18n="select.sub"></p>
+            <div class="diff-row">
+              <span class="diff-label" data-i18n="diff.label"></span>
+              <div id="difficulty-picker" class="diff-picker" role="radiogroup"></div>
+              <span id="difficulty-hint" class="diff-hint"></span>
+            </div>
           </div>
           <span class="wordmark wordmark-sm">MIZZOU</span>
         </header>
@@ -247,6 +253,7 @@
       <div class="lap-row">
         <span id="hud-lap-label" class="label"></span>
         <span id="hud-lap" class="lap-value">1 <small>/ 3</small></span>
+        <span id="hud-pos" class="pos-value hidden"><em data-i18n="hud.pos"></em><b>1</b><small>/3</small></span>
       </div>
       <div class="time-grid">
         <div class="time-item">
@@ -350,6 +357,8 @@
           </div>
           <div id="finish-record" class="record-badge hidden" data-i18n="finish.newRecord"></div>
         </div>
+        <div id="finish-place" class="finish-place hidden"></div>
+        <div id="finish-ranking" class="finish-ranking hidden"></div>
         <div class="finish-stats">
           <div class="stat-box">
             <span class="label" data-i18n="finish.total"></span>

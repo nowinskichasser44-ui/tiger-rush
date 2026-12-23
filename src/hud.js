@@ -1,7 +1,8 @@
 import { computeBBox } from './geo.js';
 import { getPresetForTrack } from './style.js';
 import { t, trackText, cpTitle } from './i18n/index.js';
-import { isTouchDevice } from './settings.js';
+import { isTouchDevice, settings } from './settings.js';
+import { DIFFICULTY_KEYS } from './difficulty.js';
 
 const STORAGE_KEY = 'tiger_rush_best_v2';
 
@@ -115,9 +116,31 @@ function drawTrackThumb(canvas, trackData) {
 export function createTrackMenu(tracks, onSelectTrack) {
   const elMenu = document.getElementById('screen-select');
   const elGrid = document.getElementById('track-grid');
+  const elDiff = document.getElementById('difficulty-picker');
+  const elDiffHint = document.getElementById('difficulty-hint');
+
+  function renderDifficulty() {
+    const cur = settings.get('difficulty') || 'normal';
+    elDiff.innerHTML = '';
+    for (const k of DIFFICULTY_KEYS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `diff-btn diff-${k}${k === cur ? ' on' : ''}`;
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(k === cur));
+      b.textContent = t(`diff.${k}`);
+      b.addEventListener('click', () => {
+        settings.set('difficulty', k);
+        renderDifficulty();
+      });
+      elDiff.appendChild(b);
+    }
+    elDiffHint.textContent = t(`diff.${cur}Hint`);
+  }
 
   function render() {
     const records = loadBestRecords();
+    renderDifficulty();
     elGrid.innerHTML = '';
 
     for (const tr of tracks) {
@@ -228,13 +251,21 @@ export function createHud(track, world, { onRestart, onBackToMenu, renderer, onC
   const elWrongSub = document.getElementById('wrongway-sub');
   const elRecord = document.getElementById('finish-record');
   const minimapCanvas = document.getElementById('minimap-canvas');
+  const elPos = document.getElementById('hud-pos');
+  const elFinishPlace = document.getElementById('finish-place');
+  const elFinishRanking = document.getElementById('finish-ranking');
+  let rivals = []; // [{ state, color }]
+  let lastPosKey = '';
   const mmCtx = minimapCanvas.getContext('2d');
 
   // Show HUD panels
   elTopLeft.classList.remove('hidden');
   elBottomLeft.classList.remove('hidden');
   elMinimap.classList.remove('hidden');
-  elFps.classList.toggle('hidden', !import.meta.env.DEV);
+  // Frame-rate readout: always in dev; in a deployed build add ?debug=1 to the URL (for real-device checks).
+  const showFps = import.meta.env.DEV || new URLSearchParams(location.search).has('debug');
+  elFps.classList.toggle('hidden', !showFps);
+  let lastFpsT = performance.now();
 
   const isP2P = !track.isClosed;
   const cpName = (cp) => cpTitle(track.id, cp.index);
@@ -293,8 +324,30 @@ export function createHud(track, world, { onRestart, onBackToMenu, renderer, onC
     bannerTimer = duration;
   }
 
-  function showFinish(totalTime, bestTime, lapTimes, isRecord = false) {
-    lastFinish = [totalTime, bestTime, lapTimes, isRecord];
+  /** ranking: [{ name, you, time, estimated }] in finishing order (rival races only) */
+  function renderRanking(ranking) {
+    elFinishPlace.classList.toggle('hidden', !ranking);
+    elFinishRanking.classList.toggle('hidden', !ranking);
+    if (!ranking) return;
+    const place = ranking.findIndex((r) => r.you) + 1;
+    elFinishPlace.textContent = place === 1 ? t('finish.win') : t('finish.place', { n: place, t: ranking.length });
+    elFinishPlace.className = `finish-place${place === 1 ? ' win' : ''}`;
+    elFinishRanking.innerHTML = '';
+    ranking.forEach((r, i) => {
+      const row = document.createElement('div');
+      row.className = `rank-line${r.you ? ' you' : ''}`;
+      row.innerHTML = '<span class="rank-n"></span><span class="rank-dot"></span><span class="rank-name"></span><span class="mono rank-time"></span>';
+      row.querySelector('.rank-n').textContent = String(i + 1);
+      row.querySelector('.rank-dot').style.background = r.color || '#f1b82d';
+      row.querySelector('.rank-name').textContent = r.you ? t('finish.you') : t(r.nameKey);
+      row.querySelector('.rank-time').textContent = r.time == null ? '—' : (r.estimated ? '≈ ' : '') + formatTime(r.time);
+      elFinishRanking.appendChild(row);
+    });
+  }
+
+  function showFinish(totalTime, bestTime, lapTimes, isRecord = false, ranking = null) {
+    lastFinish = [totalTime, bestTime, lapTimes, isRecord, ranking];
+    renderRanking(ranking);
     elRecord.classList.toggle('hidden', !isRecord);
     elFinishTotal.textContent = formatTime(totalTime);
     elFinishBest.textContent = formatTime(bestTime);
@@ -333,6 +386,8 @@ export function createHud(track, world, { onRestart, onBackToMenu, renderer, onC
     elCountdown.classList.add('hidden');
     elWrongWay.classList.add('hidden');
     elFinish.classList.add('hidden');
+    elPos.classList.add('hidden');
+    lastPosKey = '';
   }
 
   function drawMinimap(carState, activeCpIdx, leadInActive) {
@@ -407,6 +462,18 @@ export function createHud(track, world, { onRestart, onBackToMenu, renderer, onC
       }
     }
 
+    // Rival dots
+    for (const r of rivals) {
+      const [rx, ry] = mapToMini(r.state.position.x, -r.state.position.z);
+      mmCtx.beginPath();
+      mmCtx.arc(rx, ry, 4.2, 0, Math.PI * 2);
+      mmCtx.fillStyle = r.color;
+      mmCtx.fill();
+      mmCtx.strokeStyle = '#111215';
+      mmCtx.lineWidth = 1.4;
+      mmCtx.stroke();
+    }
+
     // Player car directional arrow
     const [px, py] = mapToMini(carState.position.x, -carState.position.z);
     const dirX = Math.sin(carState.heading);
@@ -435,11 +502,15 @@ export function createHud(track, world, { onRestart, onBackToMenu, renderer, onC
   }
 
   function update(dt, raceState, carState) {
-    if (dt > 0 && import.meta.env.DEV) {
-      const instFps = 1 / dt;
-      fpsSmooth = fpsSmooth * 0.92 + instFps * 0.08;
+    if (showFps) {
+      // real wall-clock frame time (the physics dt is clamped and would hide drops below 20 FPS)
+      const now = performance.now();
+      const frameMs = Math.max(1, now - lastFpsT);
+      lastFpsT = now;
+      fpsSmooth = fpsSmooth * 0.92 + (1000 / frameMs) * 0.08;
       const calls = renderer?.info?.render?.calls ?? 0;
-      elFps.textContent = `${Math.round(fpsSmooth)} FPS · ${calls} DC`;
+      const px = renderer ? renderer.getPixelRatio().toFixed(2) : '?';
+      elFps.textContent = `${Math.round(fpsSmooth)} FPS · ${calls} DC · px ${px}`;
     }
 
     // 3-2-1-GO
@@ -518,12 +589,30 @@ export function createHud(track, world, { onRestart, onBackToMenu, renderer, onC
       elDriftState.className = `drift-tag${carState.isDrifting && carState.driftTier ? ' tier' + carState.driftTier : ''}`;
     }
 
+    const pk = raceState.position ? `${raceState.position.place}/${raceState.position.total}` : '';
+    if (pk !== lastPosKey) {
+      lastPosKey = pk;
+      elPos.classList.toggle('hidden', !pk);
+      if (pk) {
+        elPos.querySelector('b').textContent = String(raceState.position.place);
+        elPos.querySelector('small').textContent = `/${raceState.position.total}`;
+        elPos.classList.toggle('first', raceState.position.place === 1);
+        elPos.classList.remove('flash');
+        void elPos.offsetWidth;
+        elPos.classList.add('flash');
+      }
+    }
+
     drawMinimap(carState, raceState.nextCpIdx, raceState.tigerWalkActive);
   }
 
   relabel();
 
   return {
+    setRivals(list) {
+      rivals = list || [];
+    },
+    renderRanking,
     showBanner,
     showFinish,
     hideFinish,
