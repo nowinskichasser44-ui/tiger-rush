@@ -19,9 +19,9 @@ const DRIFT_T3 = 2.10;
 
 /** Liveries: player gold tiger stripes; rivals stay inside the black & gold Mizzou palette. */
 export const LIVERIES = {
-  player: { stripeBg: '#f1b82d', stripeFg: '#121212', body: 0x17181b, accent: 0xf1b82d, helmetEars: 0xf1b82d },
-  white: { stripeBg: '#f3efe6', stripeFg: '#f1b82d', body: 0x2a2b2f, accent: 0xf1b82d, helmetEars: 0xf3efe6 },
-  shadow: { stripeBg: '#4a4d54', stripeFg: '#121212', body: 0x111214, accent: 0xc9ccd2, helmetEars: 0xf1b82d }
+  player: { stripeBg: '#f1b82d', stripeFg: '#121212', body: 0x17181b, accent: 0xf1b82d, helmetEars: 0xf1b82d, fur: '#f1b82d', jacket: '#17181b', num: '01' },
+  white: { stripeBg: '#f3efe6', stripeFg: '#f1b82d', body: 0x2a2b2f, accent: 0xf1b82d, helmetEars: 0xf3efe6, fur: '#f3efe6', jacket: '#23252a', num: '02' },
+  shadow: { stripeBg: '#4a4d54', stripeFg: '#121212', body: 0x111214, accent: 0xc9ccd2, helmetEars: 0xf1b82d, fur: '#d8a62a', jacket: '#141518', num: '03' }
 };
 
 function kartTexture(kind, lv = LIVERIES.player) {
@@ -48,6 +48,65 @@ function kartTexture(kind, lv = LIVERIES.player) {
       g.closePath();
       g.fill();
     }
+  } else if (kind === 'jacketBack') {
+    g.fillStyle = lv.jacket || '#17181b';
+    g.fillRect(0, 0, 256, 256);
+    // Bold Mizzou gold shoulder yoke + V-chevron stripe across the back
+    g.fillStyle = '#f1b82d';
+    g.fillRect(0, 0, 256, 56);
+    g.fillStyle = '#121212';
+    for (let x = 16; x < 240; x += 38) {
+      g.beginPath();
+      g.moveTo(x, 0); g.lineTo(x + 18, 0); g.lineTo(x + 8, 56); g.lineTo(x - 6, 56);
+      g.closePath();
+      g.fill();
+    }
+    // White trim piping
+    g.fillStyle = '#f4efe6';
+    g.fillRect(0, 56, 256, 7);
+    g.fillRect(0, 224, 256, 6);
+    // Crisp racing number & MIZ back badge
+    g.strokeStyle = '#f1b82d';
+    g.lineWidth = 8;
+    g.strokeRect(44, 78, 168, 132);
+    g.font = "italic 800 104px 'Saira Condensed', 'Arial Narrow', sans-serif";
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#f1b82d';
+    g.fillText(lv.num || '01', 128, 138);
+    g.font = "italic 800 30px 'Saira Condensed', 'Arial Narrow', sans-serif";
+    g.fillStyle = '#f4efe6';
+    g.fillText('TIGER', 128, 194);
+  } else if (kind === 'tigerHead') {
+    g.fillStyle = lv.fur || '#f1b82d';
+    g.fillRect(0, 0, 256, 256);
+    // Symmetric tiger forehead/crown stripes + clean black racing stripe down helmet back
+    g.fillStyle = '#121212';
+    // Horizontal forehead tiger bars
+    for (const [y, w] of [[52, 86], [78, 114], [104, 92]]) {
+      g.beginPath();
+      g.moveTo(128 - w / 2, y);
+      g.quadraticCurveTo(128, y + 12, 128 + w / 2, y);
+      g.lineTo(128 + w / 2 - 8, y + 13);
+      g.quadraticCurveTo(128, y + 22, 128 - w / 2 + 8, y + 13);
+      g.closePath();
+      g.fill();
+    }
+    // Side temple tiger stripes
+    for (const sx of [20, 236]) {
+      const dir = sx < 128 ? 1 : -1;
+      for (const y of [96, 128, 160]) {
+        g.beginPath();
+        g.moveTo(sx, y);
+        g.lineTo(sx + dir * 48, y + 8);
+        g.lineTo(sx, y + 18);
+        g.closePath();
+        g.fill();
+      }
+    }
+    // Cheek white chin fade at bottom
+    g.fillStyle = '#f4efe6';
+    g.fillRect(0, 196, 256, 60);
   } else {
     g.fillStyle = '#121212';
     g.fillRect(0, 0, 256, 48);
@@ -65,7 +124,9 @@ function kartTexture(kind, lv = LIVERIES.player) {
 
 /**
  * Low-poly kart in Mizzou black & gold with a tiger-stripe livery (faces +Z).
- * The driver is an original character in a tiger-ear helmet.
+ * The driver is a detailed original Tiger Racer character with articulated arms gripping
+ * the wheel, racing jacket with back number, fluttering scarf, striped tail, goggles,
+ * sculpted muzzle/cheek ruffs, and layered tiger ears with rear white ear-spots.
  */
 function createCarMesh(isNight = false, lv = LIVERIES.player, withLight = true) {
   const root = new THREE.Group();
@@ -75,8 +136,12 @@ function createCarMesh(isNight = false, lv = LIVERIES.player, withLight = true) 
     new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.1, flatShading: true, ...o });
   const gold = M(lv.accent, { roughness: 0.4 });
   const black = M(lv.body);
+  const cream = M(PALETTE.whiteTrim, { roughness: 0.72 });
+  const furMat = M(lv.helmetEars, { roughness: 0.52 });
+  const jacketMat = M(PALETTE.kartDriver, { roughness: 0.65 });
   const grey = M(PALETTE.kartMetal, { metalness: 0.5, roughness: 0.4 });
   const tire = M(PALETTE.kartTire, { roughness: 0.9 });
+  const visorMat = M(PALETTE.kartVisor, { roughness: 0.12, metalness: 0.45 });
   const stripeTex = kartTexture('stripes', lv);
   const tiger = new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.45, metalness: 0.1, flatShading: true });
   const add = (geo, mat, x, y, z, parent = bodyGroup) => {
@@ -87,6 +152,7 @@ function createCarMesh(isNight = false, lv = LIVERIES.player, withLight = true) 
     return m;
   };
 
+  // --- Kart Chassis & Aero ---
   add(new THREE.BoxGeometry(1.5, 0.22, 3.2), black, 0, 0.32, 0);
   const nose = new THREE.Shape();
   nose.moveTo(-0.75, 0); nose.lineTo(0.75, 0); nose.lineTo(0.45, 1.3); nose.lineTo(-0.45, 1.3); nose.closePath();
@@ -94,43 +160,194 @@ function createCarMesh(isNight = false, lv = LIVERIES.player, withLight = true) 
   noseGeo.rotateX(Math.PI / 2);
   add(noseGeo, tiger, 0, 0.62, 0.55);
   add(new THREE.BoxGeometry(1.9, 0.28, 0.35), black, 0, 0.42, 2.0);
-  for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.34, 0.36, 1.5), tiger, s * 0.95, 0.5, -0.1);
+  for (const s of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.34, 0.36, 1.5), tiger, s * 0.95, 0.5, -0.1);
+    add(new THREE.BoxGeometry(0.38, 0.08, 1.54), black, s * 0.95, 0.32, -0.1);
+  }
   add(new THREE.BoxGeometry(1.7, 0.3, 0.4), black, 0, 0.5, -1.75);
-  // rear wing with MIZZOU wordmark (what the chase camera sees all race)
-  for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.08, 0.5, 0.25), black, s * 0.7, 0.85, -1.85);
-  add(new THREE.BoxGeometry(1.7, 0.08, 0.42), gold, 0, 1.12, -1.88);
+  // Rear wing with MIZZOU wordmark + twin chrome exhaust pipes
+  for (const s of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.08, 0.52, 0.26), black, s * 0.7, 0.85, -1.85);
+    const pipe = add(new THREE.CylinderGeometry(0.08, 0.095, 0.58, 8), grey, s * 0.21, 0.72, -1.62);
+    pipe.rotation.x = Math.PI / 2;
+  }
+  add(new THREE.BoxGeometry(1.72, 0.08, 0.42), gold, 0, 1.12, -1.88);
   const rearTex = kartTexture('rear');
   const rear = add(new THREE.PlaneGeometry(1.5, 0.28), new THREE.MeshBasicMaterial({ map: rearTex }), 0, 0.5, -1.96);
   rear.rotation.y = Math.PI;
   rear.castShadow = false;
-  add(new THREE.BoxGeometry(0.8, 0.7, 0.25), black, 0, 0.9, -0.55);
-  add(new THREE.BoxGeometry(0.7, 0.12, 0.7), black, 0, 0.5, -0.25);
+
+  // Contoured racing bucket seat with gold side bolsters (low backrest keeps racing jacket #01 clearly visible)
+  add(new THREE.BoxGeometry(0.76, 0.14, 0.72), black, 0, 0.5, -0.25);
+  add(new THREE.BoxGeometry(0.76, 0.36, 0.16), black, 0, 0.68, -0.58);
+  for (const s of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.11, 0.38, 0.46), gold, s * 0.41, 0.68, -0.36);
+  }
   add(new THREE.CylinderGeometry(0.22, 0.22, 0.5, 8), grey, 0, 0.75, -1.25).rotation.z = Math.PI / 2;
 
-  const col = add(new THREE.CylinderGeometry(0.04, 0.04, 0.7, 6), grey, 0, 0.85, 0.55);
-  col.rotation.x = -0.9;
-  add(new THREE.TorusGeometry(0.2, 0.04, 6, 12), black, 0, 1.05, 0.35).rotation.x = -0.6;
+  // Steering column + dynamic 3-spoke steering wheel
+  const col = add(new THREE.CylinderGeometry(0.045, 0.045, 0.72, 6), grey, 0, 0.85, 0.55);
+  col.rotation.x = -0.88;
+  // Compact dashboard cowl & tachometer
+  add(new THREE.BoxGeometry(0.54, 0.16, 0.22), black, 0, 0.86, 0.62);
+  add(new THREE.BoxGeometry(0.24, 0.08, 0.04), gold, 0, 0.92, 0.50);
 
-  add(new THREE.CylinderGeometry(0.28, 0.34, 0.75, 8), M(PALETTE.kartDriver), 0, 1.0, -0.3);
-  add(new THREE.SphereGeometry(0.3, 10, 8), tiger, 0, 1.55, -0.25);
-  add(new THREE.BoxGeometry(0.08, 0.36, 0.62), black, 0, 1.6, -0.25);
-  // tiger ears on the helmet
+  const steerWheel = new THREE.Group();
+  steerWheel.position.set(0, 1.07, 0.34);
+  steerWheel.rotation.x = -0.55;
+  steerWheel.userData.noMerge = true;
+  bodyGroup.add(steerWheel);
+  add(new THREE.TorusGeometry(0.21, 0.036, 7, 16), black, 0, 0, 0, steerWheel);
+  add(new THREE.CylinderGeometry(0.065, 0.065, 0.05, 8).rotateX(Math.PI / 2), gold, 0, 0, 0, steerWheel);
+  add(new THREE.BoxGeometry(0.38, 0.04, 0.03), grey, 0, 0, 0, steerWheel);
+  add(new THREE.BoxGeometry(0.045, 0.20, 0.03), grey, 0, -0.09, 0, steerWheel);
+  // Gloved racing paws gripping left & right of the steering wheel (turn with the wheel!)
   for (const s of [-1, 1]) {
-    const ear = add(new THREE.ConeGeometry(0.11, 0.2, 4), M(lv.helmetEars, { roughness: 0.4 }), s * 0.18, 1.84, -0.3);
-    ear.rotation.z = -s * 0.35;
-    const inner = add(new THREE.ConeGeometry(0.06, 0.12, 4), black, s * 0.18, 1.82, -0.25);
-    inner.rotation.z = -s * 0.35;
+    add(new THREE.SphereGeometry(0.088, 8, 6), black, s * 0.20, 0.02, -0.02, steerWheel);
+    add(new THREE.BoxGeometry(0.075, 0.055, 0.095), gold, s * 0.22, 0.03, -0.03, steerWheel);
   }
-  add(new THREE.BoxGeometry(0.42, 0.14, 0.1), M(PALETTE.kartVisor, { roughness: 0.2 }), 0, 1.55, 0.02);
 
-  const headMat = new THREE.MeshStandardMaterial({
+  // --- Detailed Stylized Tiger Racer Character ---
+  // Athletic torso in Mizzou racing jacket
+  add(new THREE.CylinderGeometry(0.30, 0.24, 0.56, 8), jacketMat, 0, 0.98, -0.26);
+  // Chest armor / gold racing harness V-straps
+  add(new THREE.BoxGeometry(0.46, 0.36, 0.12), black, 0, 1.04, -0.04);
+  for (const s of [-1, 1]) {
+    const strap = add(new THREE.BoxGeometry(0.08, 0.44, 0.06), gold, s * 0.13, 1.04, 0.01);
+    strap.rotation.z = s * 0.14;
+    // Broad sculpted shoulder pads in gold tiger stripe trim
+    add(new THREE.SphereGeometry(0.165, 8, 6), gold, s * 0.32, 1.19, -0.24);
+    add(new THREE.BoxGeometry(0.14, 0.07, 0.22), black, s * 0.34, 1.29, -0.24);
+  }
+  // Crisp back jacket panel (visible all race from the third-person chase camera!)
+  const jacketBackTex = kartTexture('jacketBack', lv);
+  const backPanel = add(
+    new THREE.PlaneGeometry(0.46, 0.40),
+    new THREE.MeshStandardMaterial({ map: jacketBackTex, roughness: 0.65 }),
+    0, 1.07, -0.53
+  );
+  backPanel.rotation.y = Math.PI;
+  backPanel.castShadow = false;
+  // Padded racing collar / HANS neck brace
+  const collar = add(new THREE.TorusGeometry(0.175, 0.055, 6, 12), gold, 0, 1.29, -0.24);
+  collar.rotation.x = Math.PI / 2;
+  add(new THREE.CylinderGeometry(0.11, 0.13, 0.16, 8), furMat, 0, 1.36, -0.24);
+
+  // Articulated upper arms & forearms reaching cleanly from shoulders to the steering wheel
+  for (const s of [-1, 1]) {
+    const upperArm = add(new THREE.CylinderGeometry(0.09, 0.082, 0.36, 7), jacketMat, s * 0.34, 1.08, -0.08);
+    upperArm.rotation.x = 1.05;
+    upperArm.rotation.z = -s * 0.15;
+    // Gold sleeve stripe band
+    const band = add(new THREE.CylinderGeometry(0.095, 0.09, 0.09, 7), gold, s * 0.34, 1.12, -0.14);
+    band.rotation.x = 1.05;
+    band.rotation.z = -s * 0.15;
+    // Elbow pad
+    add(new THREE.SphereGeometry(0.085, 7, 5), black, s * 0.33, 0.99, 0.07);
+    // Forearm angling neatly into the gloved paws on the wheel
+    const forearm = add(new THREE.CylinderGeometry(0.075, 0.082, 0.30, 7), jacketMat, s * 0.27, 1.03, 0.19);
+    forearm.rotation.x = 1.42;
+    forearm.rotation.z = s * 0.42;
+    // Gold wrist cuff
+    const cuff = add(new THREE.CylinderGeometry(0.082, 0.082, 0.06, 7), gold, s * 0.23, 1.05, 0.28);
+    cuff.rotation.x = 1.42;
+    cuff.rotation.z = s * 0.42;
+  }
+
+  // Dynamic fluttering racing scarf swept over right shoulder so back number stays unobstructed
+  const scarfRig = new THREE.Group();
+  scarfRig.position.set(0.14, 1.28, -0.35);
+  scarfRig.userData.noMerge = true;
+  bodyGroup.add(scarfRig);
+  const scarfMain = add(new THREE.BoxGeometry(0.15, 0.036, 0.42), gold, 0.05, -0.02, -0.20, scarfRig);
+  scarfMain.rotation.x = 0.16;
+  scarfMain.rotation.y = 0.24;
+  const scarfSub = add(new THREE.BoxGeometry(0.11, 0.032, 0.34), black, -0.02, -0.05, -0.17, scarfRig);
+  scarfSub.rotation.x = 0.24;
+  scarfSub.rotation.y = 0.08;
+
+  // Dynamic curved striped Tiger Tail arching behind the bucket seat
+  const tailRig = new THREE.Group();
+  tailRig.position.set(0, 0.72, -0.64);
+  tailRig.userData.noMerge = true;
+  bodyGroup.add(tailRig);
+  const tailCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.0, 0.0),
+    new THREE.Vector3(0, -0.06, -0.28),
+    new THREE.Vector3(0, 0.08, -0.52),
+    new THREE.Vector3(0, 0.30, -0.64)
+  ]);
+  add(new THREE.TubeGeometry(tailCurve, 12, 0.072, 7, false), tiger, 0, 0, 0, tailRig);
+  add(new THREE.SphereGeometry(0.078, 7, 6), black, 0, 0.32, -0.65, tailRig);
+
+  // Dynamic Tiger Racer Head & Open-Face Racing Helmet (looks into corners!)
+  const driverHead = new THREE.Group();
+  driverHead.position.set(0, 1.56, -0.23);
+  driverHead.userData.noMerge = true;
+  bodyGroup.add(driverHead);
+
+  const headTex = kartTexture('tigerHead', lv);
+  const headMat = new THREE.MeshStandardMaterial({ map: headTex, roughness: 0.5, flatShading: true });
+  const headMesh = add(new THREE.SphereGeometry(0.30, 14, 10), headMat, 0, 0, 0, driverHead);
+  headMesh.rotation.y = -Math.PI / 2; // align forehead stripes to +Z
+
+  // Sleek open-face black & gold helmet cap / crown shell + rear aero fin
+  const helmetCap = add(
+    new THREE.SphereGeometry(0.318, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    black, 0, 0.02, -0.02, driverHead
+  );
+  helmetCap.rotation.x = -0.24;
+  // Bold gold center racing stripe & rear helmet spoiler fin
+  add(new THREE.BoxGeometry(0.10, 0.14, 0.52), gold, 0, 0.27, -0.06, driverHead);
+  const helmetFin = add(new THREE.BoxGeometry(0.28, 0.06, 0.18), gold, 0, 0.16, -0.32, driverHead);
+  helmetFin.rotation.x = 0.25;
+
+  // Sculpted cream tiger muzzle / snout + dark tiger nose + chin
+  const muzzle = add(new THREE.BoxGeometry(0.25, 0.16, 0.19), cream, 0, -0.09, 0.24, driverHead);
+  muzzle.rotation.x = 0.08;
+  add(new THREE.BoxGeometry(0.11, 0.065, 0.06), black, 0, -0.03, 0.34, driverHead); // nose
+  add(new THREE.BoxGeometry(0.17, 0.06, 0.14), cream, 0, -0.18, 0.21, driverHead); // chin
+
+  // Sculpted white tiger cheek ruffs + dark whisker stripes on both sides
+  for (const s of [-1, 1]) {
+    const cheek = add(new THREE.ConeGeometry(0.13, 0.22, 5), cream, s * 0.26, -0.07, 0.08, driverHead);
+    cheek.rotation.z = -s * 1.35;
+    cheek.rotation.y = s * 0.25;
+    add(new THREE.BoxGeometry(0.03, 0.028, 0.14), black, s * 0.29, -0.04, 0.13, driverHead);
+    add(new THREE.BoxGeometry(0.03, 0.028, 0.12), black, s * 0.28, -0.10, 0.12, driverHead);
+  }
+
+  // Wrap-around glossy dark racing goggles with gold frame & rear elastic strap + gold buckle
+  add(new THREE.BoxGeometry(0.46, 0.16, 0.10), gold, 0, 0.05, 0.24, driverHead);
+  add(new THREE.BoxGeometry(0.42, 0.12, 0.115), visorMat, 0, 0.05, 0.255, driverHead);
+  // Goggles strap wrapping neatly around the helmet back (visible from chase camera!)
+  const strapRing = add(new THREE.TorusGeometry(0.312, 0.034, 6, 18), black, 0, 0.05, -0.01, driverHead);
+  strapRing.rotation.x = Math.PI / 2;
+  add(new THREE.BoxGeometry(0.13, 0.09, 0.05), gold, 0, 0.05, -0.32, driverHead); // rear strap clip
+
+  // Layered 3D Tiger Ears: golden shell, cream inner ear, and black ear-back with signature white tiger ear-spots!
+  for (const s of [-1, 1]) {
+    const earGroup = new THREE.Group();
+    earGroup.position.set(s * 0.21, 0.27, -0.04);
+    earGroup.rotation.z = -s * 0.34;
+    earGroup.rotation.y = s * 0.14;
+    driverHead.add(earGroup);
+    add(new THREE.ConeGeometry(0.125, 0.24, 5), furMat, 0, 0.06, 0, earGroup);
+    add(new THREE.ConeGeometry(0.072, 0.15, 4), cream, 0, 0.04, 0.045, earGroup);
+    // Black ear back + sleek flat white tiger ear-spot (reads unmistakably from chase camera!)
+    add(new THREE.BoxGeometry(0.13, 0.15, 0.04), black, 0, 0.04, -0.058, earGroup);
+    const spot = add(new THREE.SphereGeometry(0.042, 7, 5), cream, 0, 0.055, -0.08, earGroup);
+    spot.scale.set(1.0, 0.95, 0.32);
+  }
+
+  const headMatLamp = new THREE.MeshStandardMaterial({
     color: PALETTE.lampGlow,
     emissive: PALETTE.lampGlow,
     emissiveIntensity: isNight ? 2.2 : 0.4,
     roughness: 0.2
   });
   for (const s of [-1, 1]) {
-    const hl = add(new THREE.BoxGeometry(0.24, 0.14, 0.08), headMat, s * 0.58, 0.48, 2.18);
+    const hl = add(new THREE.BoxGeometry(0.24, 0.14, 0.08), headMatLamp, s * 0.58, 0.48, 2.18);
     hl.castShadow = false;
   }
   if (isNight && withLight) {
@@ -164,8 +381,8 @@ function createCarMesh(isNight = false, lv = LIVERIES.player, withLight = true) 
   const flameMat = new THREE.MeshBasicMaterial({ color: PALETTE.flameOrange, transparent: true, opacity: 0.9 });
   const flameGeom = new THREE.ConeGeometry(0.16, 1.2, 8);
   flameGeom.rotateX(-Math.PI / 2);
-  const flameL = add(flameGeom, flameMat, -0.2, 0.75, -2.3);
-  const flameR = add(flameGeom, flameMat, 0.2, 0.75, -2.3);
+  const flameL = add(flameGeom, flameMat, -0.21, 0.72, -2.3);
+  const flameR = add(flameGeom, flameMat, 0.21, 0.72, -2.3);
   flameL.visible = flameR.visible = false;
   flameL.castShadow = flameR.castShadow = false;
 
@@ -176,10 +393,10 @@ function createCarMesh(isNight = false, lv = LIVERIES.player, withLight = true) 
   sparkL.visible = sparkR.visible = false;
   sparkL.castShadow = sparkR.castShadow = false;
 
-  // Bake the static chassis into one mesh per material (wheels, flames and sparks stay separate).
+  // Bake the static chassis & torso into one mesh per material (wheels, head, wheel, scarf, tail, flames & sparks stay dynamic).
   mergeStaticMeshes(bodyGroup, { name: 'Kart' });
 
-  return { root, bodyGroup, frontWheels, brakeMat, flameL, flameR, flameMat, sparkL, sparkR, sparkMat };
+  return { root, bodyGroup, frontWheels, steerWheel, driverHead, scarfRig, tailRig, brakeMat, flameL, flameR, flameMat, sparkL, sparkR, sparkMat };
 }
 
 /**
@@ -618,6 +835,29 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
     state.steerVisual += ((state.isAirborne ? 0 : steerInput) * 0.42 - state.steerVisual) * animBlend;
     for (const w of visual.frontWheels) {
       w.rotation.y = state.steerVisual;
+    }
+
+    // Dynamic Tiger Racer animations: steering wheel turns, head looks into corners, scarf flutters, tail sways
+    const animNow = performance.now() * 0.001;
+    const speedRatioAnim = Math.min(1, Math.abs(state.speed) / BASE_MAX_SPEED);
+    if (visual.steerWheel) {
+      visual.steerWheel.rotation.z = state.steerVisual * 1.35;
+    }
+    if (visual.driverHead) {
+      const targetHeadYaw = state.steerVisual * 0.55 + state.driftVisualYaw * 0.35;
+      const targetHeadRoll = -state.steerVisual * 0.16 - state.driftVisualYaw * 0.14;
+      visual.driverHead.rotation.y += (targetHeadYaw - visual.driverHead.rotation.y) * animBlend;
+      visual.driverHead.rotation.z += (targetHeadRoll - visual.driverHead.rotation.z) * animBlend;
+    }
+    if (visual.scarfRig) {
+      const flutter = Math.sin(animNow * (8 + speedRatioAnim * 18)) * (0.05 + speedRatioAnim * 0.16 + (state.isBoosting ? 0.12 : 0));
+      visual.scarfRig.rotation.x = -speedRatioAnim * 0.25 - (state.isBoosting ? 0.18 : 0) + flutter * 0.6;
+      visual.scarfRig.rotation.y = -state.steerVisual * 0.45 - state.driftVisualYaw * 0.5 + flutter;
+    }
+    if (visual.tailRig) {
+      const wag = Math.sin(animNow * (4.5 + speedRatioAnim * 6)) * (0.12 + (state.isDrifting ? 0.18 : 0));
+      visual.tailRig.rotation.y = -state.steerVisual * 0.55 - state.driftVisualYaw * 0.75 + wag;
+      visual.tailRig.rotation.x = -speedRatioAnim * 0.12;
     }
 
     const braking = throttle < 0 && state.speed > 1.0;

@@ -190,7 +190,10 @@ export function massingFor(name, cx, cy, trackZone) {
   if (/Hearnes Center/.test(name)) return { kit: 'arena', sign: 'HEARNES CENTER', height: 17, roof: { type: 'flat', eave: 17, h: 0, facade: 'concrete', color: 'lead' } };
   if (/Mizzou Arena/.test(name)) return { kit: 'arena', sign: 'MIZZOU ARENA', vault: 9, height: 18, roof: { type: 'flat', eave: 18, h: 0, facade: 'sandstone', color: 'lead' } };
   if (/Stephens Indoor/.test(name)) return { kit: 'vault', vault: 13, height: 9, roof: { type: 'flat', eave: 9, h: 0, facade: 'concrete', color: 'lead' } };
-  if (/Tiger Performance/.test(name)) return { kit: 'arena', sign: 'MIZZOU FOOTBALL', height: 12, roof: { type: 'flat', eave: 12, h: 0, facade: 'brick_dark', color: 'tar' } };
+  if (/Tiger Performance/.test(name)) return { kit: 'arena', sign: 'MIZZOU FOOTBALL', height: 12, roof: { type: 'flat', eave: 12, h: 0, facade: 'concrete', color: 'tar' } };
+  if (/Harry S Truman|Veterans|Hospital|Medical|Clinical|Patient|Health|Nursing|Eye Institute|Diabetes/i.test(name)) {
+    return { kit: 'modern', facade: 'modern', roof: { type: 'flat', eave: 14, h: 0, facade: 'modern', color: 'lead' } };
+  }
   if (/Parking|Garage/.test(name)) return { kit: 'garage', facade: 'garage' };
   if (/Jesse Hall/.test(name)) return { kit: null };
   if (trackZone === 'downtown') return { kit: 'storefront' };
@@ -559,6 +562,7 @@ export function createArchitecture(buckets, track, { isNight = false, preset = '
       name = /brick/.test(f) ? 'redCampus' : f === 'modern' || f === 'filler_grey' ? 'modern' : f === 'filler_stone' || f === 'limestone' || f === 'stone_gothic' ? 'gothic' : null;
     }
     if (!KITS[name]) return;
+    const nearLim = ['ellis', 'rec', 'studentCenter', 'arena', 'vault'].includes(name) ? 240 : NEAR;
     const outer = openRing(rings[0]);
     const ring = simplify(ringArea(outer) > 0 ? outer : outer.slice().reverse());
     const faces = [];
@@ -569,9 +573,9 @@ export function createArchitecture(buckets, track, { isNight = false, preset = '
       const [mx, mz] = f.point(f.len / 2);
       const n = track.getNearestTrackFrame(mx, mz);
       f.dist = n.dist;
-      if (n.dist > NEAR + f.len / 2) continue;
+      if (n.dist > nearLim + f.len / 2) continue;
       // seen from anywhere on the road within reach?
-      if (!track.frames.some((q, j) => j % 6 === 0 && Math.hypot(q.pos.x - mx, q.pos.z - mz) < NEAR + f.len / 2 && (q.pos.x - mx) * f.nx + (q.pos.z - mz) * f.nz > 3)) continue;
+      if (!track.frames.some((q, j) => j % 6 === 0 && Math.hypot(q.pos.x - mx, q.pos.z - mz) < nearLim + f.len / 2 && (q.pos.x - mx) * f.nx + (q.pos.z - mz) * f.nz > 3)) continue;
       faces.push(f);
     }
     if (!faces.length) return;

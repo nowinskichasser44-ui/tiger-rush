@@ -848,12 +848,22 @@ export function buildMemorialStadium(stadiumBBox, track, preset = 'afternoon', s
     }
   }
 
-  // 2. Faurot Field: athletic turf apron + Black & Gold endzones + crisp white yard lines
-  const fieldPad = new THREE.Mesh(new THREE.PlaneGeometry(84, 210), solid(PALETTE.turfDark, { roughness: 0.98 }));
+  // 2. Faurot Field: athletic turf apron + Black & Gold endzones + crisp white yard lines & sideline benches
+  const fieldPad = new THREE.Mesh(new THREE.PlaneGeometry(86, 212), solid(PALETTE.turfDark, { roughness: 0.98 }));
   fieldPad.rotation.x = -Math.PI / 2;
-  fieldPad.position.set(fx, 0.04, fieldCenterZ + 6);
+  fieldPad.position.set(fx, 0.048, fieldCenterZ + 6);
   fieldPad.receiveShadow = true;
   g.add(fieldPad);
+
+  // Subtle alternating mowed 10-yard turf bands across Faurot Field
+  const turfStripeMat = solid(PALETTE.turfLight, { roughness: 0.98 });
+  for (let yz = fieldCenterZ - 44; yz <= fieldCenterZ + 64; yz += 24) {
+    const band = new THREE.Mesh(new THREE.PlaneGeometry(72, 12), turfStripeMat);
+    band.rotation.x = -Math.PI / 2;
+    band.position.set(fx, 0.056, yz);
+    band.receiveShadow = true;
+    g.add(band);
+  }
 
   for (const ez of [fieldCenterZ - 64, fieldCenterZ + 84]) {
     const endzone = new THREE.Mesh(new THREE.PlaneGeometry(72, 18), black);
@@ -874,10 +884,26 @@ export function buildMemorialStadium(stadiumBBox, track, preset = 'afternoon', s
     line.position.set(fx, 0.088, yz);
     g.add(line);
   }
+  // White sideline boundaries + sideline team benches & shelters (36 m off centerline, strictly outside road!)
+  for (const side of [-1, 1]) {
+    const sideline = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 166), yardMat);
+    sideline.rotation.x = -Math.PI / 2;
+    sideline.position.set(fx + side * 35.5, 0.088, fieldCenterZ + 10);
+    g.add(sideline);
+    for (const bz of [fieldCenterZ - 16, fieldCenterZ + 28]) {
+      const bx = fx + side * 39.5;
+      if (!track.isBoxClearOfCorridor(bx, bz, 3.0, 14, 1.0)) continue;
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.55, 11.5), iron);
+      bench.position.set(bx, 0.28, bz);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.18, 12.5), side > 0 ? gold : black);
+      canopy.position.set(bx + side * 0.4, 2.55, bz);
+      g.add(bench, canopy);
+    }
+  }
 
-  // 3. South Endzone Building + Giant Gold Scoreboard (south of exit bend, verified clear of corridor)
-  const sbX = fx + 8;
-  const sbZ = stadiumBBox ? -stadiumBBox.minY + 42 : 638;
+  // 3. South Endzone Building + Giant Gold Scoreboard (centered on Faurot Field centerline, clear of exit bend)
+  const sbX = fx;
+  const sbZ = stadiumBBox ? -stadiumBBox.minY + 38 : 634;
   if (track.isBoxClearOfCorridor(sbX, sbZ, 74, 18, 1.0)) {
     const sbGroup = new THREE.Group();
     sbGroup.position.set(sbX, 0, sbZ);

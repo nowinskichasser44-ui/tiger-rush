@@ -554,6 +554,81 @@ export function solid(color, opts = {}) {
 }
 
 /* ---------- Ground & track textures (world-meter UVs) ---------- */
+/** Subtle organic unstriped meadow/campus turf for the base ground plane (eliminates flat plastic green). */
+export function groundGrassTexture() {
+  return cached('groundGrass', () => {
+    const t = canvasTex(256, 256, (g, w, h) => {
+      const r = rng(19);
+      g.fillStyle = hex(PALETTE.groundGrass);
+      g.fillRect(0, 0, w, h);
+      // Soft organic tonal patches so distant ground has gentle diorama texture without harsh stripes
+      for (let i = 0; i < 42; i++) {
+        const x = r() * w;
+        const y = r() * h;
+        const rad = 18 + r() * 42;
+        const grad = g.createRadialGradient(x, y, 2, x, y, rad);
+        const lighter = r() < 0.5;
+        grad.addColorStop(0, lighter ? 'rgba(154,186,102,0.22)' : 'rgba(104,138,68,0.20)');
+        grad.addColorStop(1, 'rgba(143,168,98,0)');
+        g.fillStyle = grad;
+        g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+      }
+      // Fine turf grain
+      for (let i = 0; i < 2200; i++) {
+        g.fillStyle = `rgba(${r() < 0.5 ? '235,245,195' : '42,74,24'},${0.04 + r() * 0.05})`;
+        g.fillRect(r() * w, r() * h, 2, 2);
+      }
+    });
+    t.repeat.set(64, 64);
+    return t;
+  });
+}
+
+/** Subtle paved concrete/stone slab grid for stadium concourses, downtown blocks, plazas & building aprons. */
+export function pavementGridTexture(baseColor = PALETTE.pavement, tileMeters = 10) {
+  return cached(`paveGrid:${baseColor}:${tileMeters}`, () => {
+    const t = canvasTex(256, 256, (g, w, h) => {
+      const r = rng(baseColor & 0xffff);
+      g.fillStyle = hex(baseColor);
+      g.fillRect(0, 0, w, h);
+      // Subtle concrete aggregate noise
+      for (let i = 0; i < 1600; i++) {
+        g.fillStyle = `rgba(${r() < 0.5 ? '255,252,244' : '40,38,34'},${0.03 + r() * 0.04})`;
+        g.fillRect(r() * w, r() * h, 2, 2);
+      }
+      // Subtle expansion-joint slab lines
+      g.strokeStyle = 'rgba(45,42,38,0.11)';
+      g.lineWidth = 2;
+      for (let k = 0; k < 4; k++) {
+        const p = (k * w) / 4;
+        g.beginPath(); g.moveTo(p, 0); g.lineTo(p, h); g.stroke();
+        g.beginPath(); g.moveTo(0, p); g.lineTo(w, p); g.stroke();
+      }
+    });
+    t.repeat.set(1 / tileMeters, 1 / tileMeters);
+    return t;
+  });
+}
+
+/** Terracotta running track surface with subtle white lane markings (e.g. Stankowski Field). */
+export function runningTrackTexture() {
+  return cached('runningTrack', () => {
+    const t = canvasTex(128, 128, (g, w, h) => {
+      const r = rng(43);
+      g.fillStyle = hex(PALETTE.brickPaver);
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 900; i++) {
+        g.fillStyle = `rgba(${r() < 0.5 ? '220,140,110' : '60,20,10'},0.07)`;
+        g.fillRect(r() * w, r() * h, 2, 2);
+      }
+      g.fillStyle = 'rgba(240,236,224,0.45)';
+      for (let y = 16; y < h; y += 32) g.fillRect(0, y, w, 2);
+    });
+    t.repeat.set(1 / 8, 1 / 8);
+    return t;
+  });
+}
+
 export function lawnTexture(striped) {
   return cached('lawn:' + striped, () => {
     const t = canvasTex(256, 256, (g, w, h) => {

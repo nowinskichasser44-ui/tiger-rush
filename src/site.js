@@ -54,16 +54,16 @@ export function buildSite({ track, clearOfBuildings, isPaved, inSightline, trees
     for (const f of track.leadFrames || []) d = Math.min(d, Math.hypot(f.pos.x - x, f.pos.z - z) - 6);
     return d;
   };
-  const free = (cx, cz, f, along, deep) => {
+  const free = (cx, cz, f, along, deep, allowPaved = false) => {
     const n1 = Math.ceil(along / 4), n2 = Math.max(1, Math.ceil(deep / 4));
     for (let i = 0; i <= n1; i++) for (let j = 0; j <= n2; j++) {
       const a = (i / n1 - 0.5) * along, b = (j / n2 - 0.5) * deep;
       const x = cx + f.tangent.x * a + f.right.x * b, z = cz + f.tangent.z * a + f.right.z * b;
-      if (roadGap(x, z) < 2.6 || !clearOfBuildings(x, z, 0.5, 0.5, 2.5) || isPaved(x, z)) return false;
+      if (roadGap(x, z) < 2.6 || !clearOfBuildings(x, z, 0.5, 0.5, 2.5) || (!allowPaved && isPaved(x, z))) return false;
       if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 4)) return false;
       if (used.some((u) => Math.hypot(u.x - x, u.z - z) < u.r)) return false;
     }
-    used.push({ x: cx, z: cz, r: Math.max(along, deep) / 2 + 4 });
+    used.push({ x: cx, z: cz, r: Math.max(along, deep) / 2 + 3.2 });
     return true;
   };
 
@@ -78,8 +78,8 @@ export function buildSite({ track, clearOfBuildings, isPaved, inSightline, trees
     for (const b of rows) for (let a = -along / 2 + 1.5, i = 0; a <= along / 2 - 1.5; a += 3, i++) {
       put('stall', 0xf0ece0, ...at(a - 1.5, b), yaw + Math.PI / 2);
       const r = hash01(seed + i, b, 1);
-      if (r < 0.72) {
-        const [x, z] = at(a, b), y = yaw + (r < 0.36 ? 1 : -1) * (Math.PI / 2);
+      if (r < 0.78) {
+        const [x, z] = at(a, b), y = yaw + (r < 0.39 ? 1 : -1) * (Math.PI / 2);
         put('carBody', CARS[Math.floor(hash01(i, seed, b) * CARS.length)], x, z, y);
         put('carGlass', 0x22303b, x, z, y);
         put('carDark', 0x111214, x, z, y);
@@ -87,12 +87,12 @@ export function buildSite({ track, clearOfBuildings, isPaved, inSightline, trees
     }
     // canopies in the open middle (or on the road side), where the players see them
     const mid = rows.length > 1 ? 0 : -deep / 2 + 3;
-    for (let a = -along / 2 + 3, i = 0; a <= along / 2 - 3; a += 6.5, i++) {
-      if (hash01(seed, i, 8) < 0.2) continue;
+    for (let a = -along / 2 + 3, i = 0; a <= along / 2 - 3; a += 6.0, i++) {
+      if (hash01(seed, i, 8) < 0.16) continue;
       const [x, z] = at(a, mid);
       put('tentTop', i % 2 ? PALETTE.gold : 0x17181b, x, z, yaw);
       put('tentLegs', 0xd8d5cc, x, z, yaw);
-      for (let p = 0; p < 4; p++) { const h = hash01(i, p, seed); const [px, pz] = at(a + (h - 0.5) * 4.4, mid + (hash01(p, i, seed) - 0.5) * 3.4); put('person', SHIRTS[Math.floor(h * 97) % 3], px, pz, 0, 1, 0.92 + h * 0.14, 1); }
+      for (let p = 0; p < 5; p++) { const h = hash01(i, p, seed); const [px, pz] = at(a + (h - 0.5) * 4.4, mid + (hash01(p, i, seed) - 0.5) * 3.4); put('person', SHIRTS[Math.floor(h * 97) % 3], px, pz, 0, 1, 0.92 + h * 0.14, 1); }
       if (i % 2) { const [fx, fz] = at(a + 2.6, mid + 1); put('flag', 0xd8d5cc, fx, fz, yaw); put('flagCloth', i % 4 === 1 ? PALETTE.gold : 0x17181b, fx, fz, yaw + 0.4); }
     }
   }
@@ -113,12 +113,12 @@ export function buildSite({ track, clearOfBuildings, isPaved, inSightline, trees
   function terrace(cx, cz, f, along, deep, seed) {
     const yaw = Math.atan2(f.tangent.x, f.tangent.z);
     put('asphalt', 0xb9785e, cx, cz, yaw, deep, 1, along);
-    for (let a = -along / 2 + 2.4, i = 0; a <= along / 2 - 2; a += 4.4, i++) {
+    for (let a = -along / 2 + 2.4, i = 0; a <= along / 2 - 2; a += 4.2, i++) {
       const b = (i % 2 ? 1 : -1) * deep * 0.2;
       const x = cx + f.tangent.x * a + f.right.x * b, z = cz + f.tangent.z * a + f.right.z * b;
       put('table', 0x3a3d42, x, z, yaw);
       put('umbrella', i % 2 ? PALETTE.gold : 0x17181b, x, z, yaw);
-      if (hash01(i, seed) < 0.7) put('person', SHIRTS[i % 3], x + f.right.x * 1.5, z + f.right.z * 1.5, 0, 1, 0.75, 1);
+      if (hash01(i, seed) < 0.75) put('person', SHIRTS[i % 3], x + f.right.x * 1.5, z + f.right.z * 1.5, 0, 1, 0.75, 1);
     }
     for (const s of [-1, 1]) put('hedge', 0x3f6b33, cx + f.tangent.x * s * (along / 2 + 0.6), cz + f.tangent.z * s * (along / 2 + 0.6), yaw, deep, 0.9, 0.9);
   }
@@ -134,7 +134,7 @@ export function buildSite({ track, clearOfBuildings, isPaved, inSightline, trees
 
   const stadiumSide = zone === 'stadium';
   const F = track.frames;
-  for (let i = 5; i < F.length; i += 6) {
+  for (let i = 4; i < F.length; i += 4) {
     const f = F[i];
     if (f.surface === 'turf') continue;
     for (const side of [-1, 1]) {
@@ -143,16 +143,21 @@ export function buildSite({ track, clearOfBuildings, isPaved, inSightline, trees
       const seed = i + side * 0.37;
       const nearStadium = stadiumSide || (zone === 'grand' && f.pos.z > 230 && f.pos.x < 0);
       if (nearStadium) {
-        if (free(...spot(18), f, 38, 26)) { const [x, z] = spot(18); tailgate(x, z, f, 38, 26, seed); continue; }
-        if (free(...spot(11), f, 24, 13)) { const [x, z] = spot(11); tailgate(x, z, f, 24, 13, seed); continue; }
+        if (free(...spot(20), f, 44, 28, true)) { const [x, z] = spot(20); tailgate(x, z, f, 44, 28, seed); continue; }
+        if (free(...spot(12), f, 28, 15, true)) { const [x, z] = spot(12); tailgate(x, z, f, 28, 15, seed); continue; }
+        if (free(...spot(8), f, 16, 8, true)) { const [x, z] = spot(8); terrace(x, z, f, 16, 8, seed); continue; }
       }
       if (zone !== 'downtown') {
         const h = hash01(i, side, 21);
-        if (inSightline(...spot(9))) { if (h < 0.6 && free(...spot(4.4), f, 9, 1.6)) { const [x, z] = spot(4.4); bed(x, z, f, 9); } continue; }
+        if (inSightline(...spot(9))) { if (h < 0.72 && free(...spot(4.4), f, 9, 1.6)) { const [x, z] = spot(4.4); bed(x, z, f, 9); } continue; }
         if (h < 0.45 && free(...spot(10), f, 11, 11)) { const [x, z] = spot(10); garden(x, z, f, 4.2); continue; }
-        if (h > 0.55 && free(...spot(9), f, 16, 7)) { const [x, z] = spot(9); terrace(x, z, f, 16, 7, seed); continue; }
+        if (h > 0.5 && free(...spot(9), f, 16, 7)) { const [x, z] = spot(9); terrace(x, z, f, 16, 7, seed); continue; }
+      } else if (hash01(i, side, 29) < 0.45 && free(...spot(5.0), f, 10, 3.2, true)) {
+        const [x, z] = spot(5.0);
+        terrace(x, z, f, 10, 3.2, seed);
+        continue;
       }
-      if (hash01(i, side, 33) < 0.6 && free(...spot(4.6), f, 9, 1.6)) { const [x, z] = spot(4.6); bed(x, z, f, 9); }
+      if (hash01(i, side, 33) < 0.72 && free(...spot(4.6), f, 9, 1.6, zone === 'downtown')) { const [x, z] = spot(4.6); bed(x, z, f, 9); }
     }
   }
 

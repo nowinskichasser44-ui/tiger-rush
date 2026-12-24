@@ -397,13 +397,16 @@ function pitchedRoof(buckets, box, eave, H, type, roofMat, wallMat, trimMat, st)
     const r0 = P(-L, 0, top), r1 = P(L, 0, top);
     tb.quad(c00, c10, r1, r0, null, center);
     tb.quad(c11, c01, r0, r1, null, center);
-    // gable end walls (white pediment triangles, set just inside the overhang)
+    // gable end walls: match brick wall tone on brick buildings (instead of giant blank white slabs)
     const g = new TriBuilder(false);
     const e = box.hu + 0.02;
     for (const s of [-1, 1]) {
       g.tri(P(s * e, -box.hv, base + 0.1), P(s * e, box.hv, base + 0.1), P(s * e, 0, top - 0.25), null, null, null, [box.cx, base, -box.cy]);
     }
-    buckets.add('trim' + trimMat.uuid, trimMat, g.geometry());
+    const gableMat = st.brick
+      ? solid(st.facade === 'brick_dark' ? 0x84402c : st.facade === 'brick_tan' ? 0xc79a6b : PALETTE.redBrick, { roughness: 0.9 })
+      : trimMat;
+    buckets.add('gable' + gableMat.uuid, gableMat, g.geometry());
   }
   buckets.add('roof' + roofMat.uuid, roofMat, tb.geometry());
 }

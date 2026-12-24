@@ -11,7 +11,16 @@ import {
   closestPointOnSegment2D,
   toWorld
 } from './geo.js';
-import { PALETTE, mat, solid, lawnTexture } from './style.js';
+import {
+  PALETTE,
+  mat,
+  solid,
+  lawnTexture,
+  groundGrassTexture,
+  pavementGridTexture,
+  runningTrackTexture,
+  turfTexture
+} from './style.js';
 import {
   buildTrees,
   buildTreeline,
@@ -37,15 +46,24 @@ const FLOOR_HEIGHT_M = 3.8;
 const MIN_CLIPPED_AREA_M2 = 6.0;
 
 // Only custom-built pass-through / elevated / open-bowl landmark structures skip raw OSM extrusion.
+// Brewer Field House sits nested inside Student Recreation Center (MizzouRec) in Overture data and
+// would otherwise poke grey roof gables through MizzouRec's green standing-seam roof.
 // All other buildings overlapping the track (e.g. MU North/South, Gwynn, A.P. Green Chapel)
 // have the road corridor universally carved out via polygon-clipping, then keep normal collision!
 const SKIP_RAW_EXTRUDE = new Set([
   'Memorial Union Tower',
   'Faurot Field at Memorial Stadium',
-  'CH-HSMB Skybridge'
+  'CH-HSMB Skybridge',
+  'Brewer Field House'
 ]);
-const LAWN_CLASSES = new Set(['park', 'grass', 'garden', 'pitch', 'recreation_ground', 'playground']);
+const LAWN_CLASSES = new Set(['park', 'grass', 'garden', 'recreation_ground', 'playground']);
 const STRIPED_LAWNS = new Set(['Francis Quadrangle', 'Peace Park']);
+
+function bboxOverlapArea(a, b) {
+  const ox = Math.max(0, Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX));
+  const oy = Math.max(0, Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY));
+  return ox * oy;
+}
 
 function ringArea(ring) {
   let sum = 0;
@@ -136,37 +154,72 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   const isNight = preset === 'night';
   const isAutumn = preset === 'autumn_afternoon';
 
-  // 1. Ground
+  // 1. Ground (subtle organic meadow/turf texture so distant campus never looks like flat plastic)
   const cx = (bbox.minX + bbox.maxX) / 2;
   const cy = (bbox.minY + bbox.maxY) / 2;
   const ground = new THREE.Mesh(
     // finely divided + pushed back in depth: two 3 km triangles lose enough depth precision to
     // swallow the road surface 13 cm above them
     new THREE.PlaneGeometry(3200, 3200, 40, 40),
-    solid(PALETTE.groundGrass, { roughness: 1, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 8 })
+    mat('baseGroundMat', () =>
+      new THREE.MeshStandardMaterial({
+        map: groundGrassTexture(),
+        roughness: 1,
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 8
+      })
+    )
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(cx, -0.05, -cy);
   ground.receiveShadow = true;
   group.add(ground);
 
-  // 2. Land use (merged by material, cached materials so 0 texture leak)
+  // 2. Land use (use ALL real Mizzou zones: lawns, plazas, stadium concourses, downtown urban blocks,
+  //    hospital/industrial grounds, running tracks, and athletic pitches!)
   const grassPolygons = [];
   const pavedPolygons = [];
+  const hospitalPolygons = [];
   const quadLawnRings = [];
   const stripedLawnGeos = [];
   const plainLawnGeos = [];
+  const pitchGeos = [];
+  const trackOvalGeos = [];
   const plazaGeos = [];
+  const stadiumConcourseGeos = [];
+  const urbanBlockGeos = [];
+  const campusPadGeos = [];
 
   for (const f of landuseGeo.features) {
     if (!geometryIntersectsBBox(f.geometry, bbox)) continue;
     const cls = f.properties?.class;
     const name = f.properties?.name || '';
     const isLawn = LAWN_CLASSES.has(cls);
+    const isPitch = cls === 'pitch';
+    const isTrackOval = cls === 'track';
     const isPlaza = cls === 'pedestrian';
-    if (!isLawn && !isPlaza) continue;
+    const isStadium = cls === 'stadium';
+    const isCommercial = cls === 'commercial';
+    const isInstitutional = cls === 'hospital' || cls === 'industrial';
+    if (!isLawn && !isPitch && !isTrackOval && !isPlaza && !isStadium && !isCommercial && !isInstitutional) continue;
+
     const isStriped = isLawn && STRIPED_LAWNS.has(name);
-    const y = isPlaza ? 0.03 : isStriped ? 0.025 : 0.01;
+    const y = isPlaza
+      ? 0.031
+      : isPitch
+      ? 0.028
+      : isStriped
+      ? 0.025
+      : isTrackOval
+      ? 0.022
+      : isStadium
+      ? 0.015
+      : isCommercial
+      ? 0.012
+      : isInstitutional
+      ? 0.010
+      : 0.008;
 
     for (const rings of getPolygonRings(f.geometry)) {
       const shape = ringsToShape(rings);
@@ -175,12 +228,20 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
       geo.rotateX(-Math.PI / 2);
       geo.translate(0, y, 0);
       const nonIdx = geo.index ? geo.toNonIndexed() : geo;
+
       if (isPlaza) plazaGeos.push(nonIdx);
+      else if (isPitch) pitchGeos.push(nonIdx);
+      else if (isTrackOval) trackOvalGeos.push(nonIdx);
+      else if (isStadium) stadiumConcourseGeos.push(nonIdx);
+      else if (isCommercial) urbanBlockGeos.push(nonIdx);
+      else if (isInstitutional) campusPadGeos.push(nonIdx);
       else if (isStriped) stripedLawnGeos.push(nonIdx);
       else plainLawnGeos.push(nonIdx);
 
       const entry = { bbox: computeBBox(rings[0]), rings, name };
-      (isLawn ? grassPolygons : pavedPolygons).push(entry);
+      if (isLawn || isPitch) grassPolygons.push(entry);
+      if (isPlaza || isCommercial || isStadium) pavedPolygons.push(entry);
+      if (cls === 'hospital') hospitalPolygons.push(entry);
       if (name === 'Francis Quadrangle') quadLawnRings.push(rings[0]);
     }
   }
@@ -201,31 +262,72 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
     stripedLawnGeos,
     mat('lawnMat:striped', () => new THREE.MeshStandardMaterial({ map: lawnTexture(true), roughness: 1 }))
   );
-  addMergedGround(plazaGeos, solid(PALETTE.plaza, { roughness: 1 }));
+  addMergedGround(
+    pitchGeos,
+    mat('pitchMat', () => {
+      const t = turfTexture().clone();
+      t.needsUpdate = true;
+      t.repeat.set(1 / 14, 1 / 14);
+      return new THREE.MeshStandardMaterial({ map: t, roughness: 0.98 });
+    })
+  );
+  addMergedGround(
+    trackOvalGeos,
+    mat('trackOvalMat', () => new THREE.MeshStandardMaterial({ map: runningTrackTexture(), roughness: 0.94 }))
+  );
+  addMergedGround(
+    plazaGeos,
+    mat('plazaMat', () => new THREE.MeshStandardMaterial({ map: pavementGridTexture(PALETTE.plaza, 8), roughness: 0.96 }))
+  );
+  addMergedGround(
+    stadiumConcourseGeos,
+    mat('stadiumConcourseMat', () => new THREE.MeshStandardMaterial({ map: pavementGridTexture(PALETTE.stepsStone, 12), roughness: 0.95 }))
+  );
+  addMergedGround(
+    urbanBlockGeos,
+    mat('urbanBlockMat', () => new THREE.MeshStandardMaterial({ map: pavementGridTexture(PALETTE.pavement, 10), roughness: 0.95 }))
+  );
+  addMergedGround(
+    campusPadGeos,
+    mat('campusPadMat', () => new THREE.MeshStandardMaterial({ map: pavementGridTexture(PALETTE.pavement, 14), roughness: 0.96 }))
+  );
 
-  // 3. Reference street & footpath network
+  // 3. Reference street, service-lane, sidewalk & footpath network
   const streets = [];
+  const serviceRoads = [];
   const paths = [];
   for (const f of roadsGeo.features) {
     if (!geometryIntersectsBBox(f.geometry, bbox)) continue;
     const cls = f.properties?.class || '';
     const ls = getLineStrings(f.geometry);
     if (['primary', 'secondary', 'tertiary', 'residential', 'unclassified'].includes(cls)) streets.push(...ls);
-    else if (cls !== 'service') paths.push(...ls);
+    else if (cls === 'service') serviceRoads.push(...ls);
+    else paths.push(...ls);
   }
   if (streets.length) {
-    const streetMesh = new THREE.Mesh(flatRibbons(streets, 8, 0.04), solid(PALETTE.street, { roughness: 0.95 }));
+    // Concrete sidewalk border framing both sides of campus & city streets
+    const sidewalkMesh = new THREE.Mesh(flatRibbons(streets, 11.4, 0.034), solid(PALETTE.footpath, { roughness: 0.98 }));
+    sidewalkMesh.receiveShadow = true;
+    group.add(sidewalkMesh);
+
+    const streetMesh = new THREE.Mesh(flatRibbons(streets, 8.0, 0.042), solid(PALETTE.street, { roughness: 0.95 }));
     streetMesh.receiveShadow = true;
     group.add(streetMesh);
   }
+  if (serviceRoads.length) {
+    const svcMesh = new THREE.Mesh(flatRibbons(serviceRoads, 5.0, 0.037), solid(0x646468, { roughness: 0.96 }));
+    svcMesh.receiveShadow = true;
+    group.add(svcMesh);
+  }
   if (paths.length) {
-    const pathMesh = new THREE.Mesh(flatRibbons(paths, 2.6, 0.045), solid(PALETTE.footpath, { roughness: 1 }));
+    const pathMesh = new THREE.Mesh(flatRibbons(paths, 2.6, 0.046), solid(PALETTE.footpath, { roughness: 1 }));
     pathMesh.receiveShadow = true;
     group.add(pathMesh);
   }
 
-  // 4. Buildings: universally carve track corridor out of overlapping footprints,
-  //    then extrude & restore full collision on the remaining geometry!
+  // 4. Buildings: pre-scan to eliminate Overture duplicate sub-parts (e.g. the unnamed red-brick
+  //    polygon sitting inside Faurot Field's East Stand!) and classify medical/athletics precincts,
+  //    then universally carve track corridors & ground every building on a concrete terrace apron!
   const colliders = [];
   const buckets = createBuildingBuckets();
   const architecture = createArchitecture(buckets, track, { isNight, preset });
@@ -244,6 +346,32 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   };
 
   const corridorQuads = track.corridorQuads || [];
+  const namedBBoxes = [];
+  let rawStadiumBBox = null;
+
+  for (const f of buildingsGeo.features) {
+    if (!geometryIntersectsBBox(f.geometry, bbox)) continue;
+    const name = f.properties?.name || '';
+    if (!name) continue;
+    for (const rings of getPolygonRings(f.geometry)) {
+      const b = computeBBox(rings[0]);
+      const area = (b.maxX - b.minX) * (b.maxY - b.minY);
+      if (name === 'Faurot Field at Memorial Stadium') rawStadiumBBox = b;
+      if (area > 40) namedBBoxes.push({ name, b, area });
+    }
+  }
+
+  const inHospitalZone = (mx, my) =>
+    hospitalPolygons.some(
+      (g) =>
+        mx >= g.bbox.minX &&
+        mx <= g.bbox.maxX &&
+        my >= g.bbox.minY &&
+        my <= g.bbox.maxY &&
+        pointInPolygonRings(mx, my, g.rings)
+    );
+
+  const apronLines = [];
 
   for (const f of buildingsGeo.features) {
     if (!geometryIntersectsBBox(f.geometry, bbox)) continue;
@@ -254,6 +382,9 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
 
     for (const rings of getPolygonRings(f.geometry)) {
       const b = computeBBox(rings[0]);
+      const bcx = (b.minX + b.maxX) / 2;
+      const bcy = (b.minY + b.maxY) / 2;
+      const bArea = Math.max(1, (b.maxX - b.minX) * (b.maxY - b.minY));
 
       if (name === 'Jesse Hall') landmarks.jesse = { b, height };
       if (name === 'Student Recreation Center') landmarks.mizzouRec = { b, height };
@@ -266,9 +397,22 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
 
       if (SKIP_RAW_EXTRUDE.has(name)) continue;
 
+      if (!name) {
+        // Delete ALL unnamed Overture building parts overlapping Memorial Stadium (removes East Stand red house!)
+        if (rawStadiumBBox && bboxOverlapArea(b, rawStadiumBBox) > 20) continue;
+        // Delete unnamed duplicate Overture sub-parts nested inside larger named buildings (VA Hospital, Hearnes, Tiger Perf, Ellis, etc.)
+        if (namedBBoxes.some((nb) => nb.area > bArea * 1.15 && bboxOverlapArea(b, nb.b) / bArea > 0.42)) continue;
+        // Remove stray tiny unnamed sheds/cottages in the Memorial Stadium athletics precinct
+        if (bcx < -40 && bcy < -250 && bArea < 700) continue;
+      }
+
       // unknown heights: 2–5 floors by a stable hash so neighbouring blocks differ
-      const bh = height || FLOOR_HEIGHT_M * (2 + Math.floor(hash01((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, 3) * 3.99));
-      const plan = massingFor(name, (b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, zone);
+      const bh = height || FLOOR_HEIGHT_M * (2 + Math.floor(hash01(bcx, bcy, 3) * 3.99));
+      const plan = massingFor(name, bcx, bcy, zone);
+      const isMedicalOrAthletics =
+        /hospital|medical|clinical|patient|health|veterans|truman/i.test(name) ||
+        inHospitalZone(bcx, bcy) ||
+        (!name && bcx < 60 && bcy < -230);
       const clippedPolys = carveBuildingCorridor(rings, b, corridorQuads);
 
       for (const polyRings of clippedPolys) {
@@ -278,13 +422,16 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
           facade: plan.facade,
           name,
           style: p.style,
-          zone: /hospital|medical|clinical|patient|health/i.test(name) ? 'medical' : zone,
+          zone: isMedicalOrAthletics ? 'medical' : zone,
           isNight,
           roof: name === 'Jesse Hall' ? { type: 'hip', eave: 14.6, h: 4.2, facade: 'brick_arched', color: 'slate' } : plan.roof || null
         });
         architecture.dress(polyRings, plan, built);
         if (name === 'Jesse Hall' && built) landmarks.jesse.ridge = built.ridge;
         buildingCount++;
+
+        // Collect 2.2 m perimeter terrace apron so campus buildings sit grounded on paved stone instead of raw grass
+        if (polyRings[0].length >= 4) apronLines.push(polyRings[0]);
 
         // Restore normal collision on the remaining carved building footprint
         const cb = computeBBox(polyRings[0]);
@@ -309,6 +456,15 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
         }
       }
     }
+  }
+
+  if (apronLines.length) {
+    const apronMesh = new THREE.Mesh(
+      flatRibbons(apronLines, 4.4, 0.018),
+      solid(PALETTE.stepsStone, { roughness: 0.96 })
+    );
+    apronMesh.receiveShadow = true;
+    group.add(apronMesh);
   }
 
   buckets.build(group, 'Buildings');
