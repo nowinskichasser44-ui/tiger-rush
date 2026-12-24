@@ -457,8 +457,8 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
   }
 
   // Pose at the previous / current physics step; present() draws in between (see game/loop.js).
-  const pose0 = { x: 0, y: 0, z: 0, h: 0 };
-  const pose1 = { x: 0, y: 0, z: 0, h: 0 };
+  const pose0 = { x: 0, y: 0, z: 0, h: 0, pitch: 0 };
+  const pose1 = { x: 0, y: 0, z: 0, h: 0, pitch: 0 };
   let steer = 0;
   let throttle = 0;
 
@@ -502,6 +502,7 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
     pose0.z = pose1.z = state.position.z;
     pose0.y = pose1.y = 0;
     pose0.h = pose1.h = state.heading;
+    pose0.pitch = pose1.pitch = 0;
     state.shake = 0;
     state.fovPunch = 0;
     state.hopT = 0;
@@ -544,7 +545,7 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
       state.surface = 'offtrack';
     }
 
-    // Visual parabolic jump evaluation from track.jumps (e.g. Rock M plunge)
+    // Visual parabolic jump evaluation from track.jumps (uses continuous nearest.arcLen to eliminate 2m frame staircase!)
     const wasAirborne = state.isAirborne;
     let activeJump = null;
     let jumpU = 0;
@@ -553,11 +554,11 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
       const f = trackSample.nearest.frame;
       const fwdDot = Math.sin(state.heading) * f.tangent.x + Math.cos(state.heading) * f.tangent.z;
       if (fwdDot > 0.35) {
-        const s = f.arcLen;
+        const s = trackSample.nearest.arcLen ?? f.arcLen;
         for (const j of jumps) {
           if (s >= j.at_m && s <= j.at_m + j.length_m) {
             activeJump = j;
-            jumpU = (s - j.at_m) / j.length_m;
+            jumpU = Math.max(0, Math.min(1, (s - j.at_m) / j.length_m));
             break;
           }
         }
@@ -570,9 +571,10 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
       if (!wasAirborne) emit('jump');
       state.isAirborne = true;
       const speedScale = Math.min(1, Math.max(0.35, state.speed / BASE_MAX_SPEED));
-      state.jumpY = 4 * activeJump.height_m * speedScale * jumpU * (1 - jumpU);
-      // Slight nose-up at launch, nose-down toward landing
-      state.jumpPitch = (jumpU - 0.42) * 0.42;
+      // Smooth C1-eased parabola near touch-down so landing transitions butter-smoothly
+      const arch = Math.sin(Math.PI * jumpU);
+      state.jumpY = activeJump.height_m * speedScale * Math.pow(arch, 1.08);
+      state.jumpPitch = (jumpU - 0.44) * 0.38 * Math.sin(Math.PI * Math.min(1, jumpU * 1.12 + 0.08));
       // End drift cleanly if entering jump
       if (state.isDrifting) {
         state.isDrifting = false;
@@ -783,6 +785,7 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
     pose1.z = state.position.z;
     pose1.y = state.jumpY + hop;
     pose1.h = state.heading;
+    pose1.pitch = state.jumpPitch;
   }
 
   /**
@@ -798,6 +801,7 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
     const py = pose0.y + (pose1.y - pose0.y) * alpha;
     const pz = pose0.z + (pose1.z - pose0.z) * alpha;
     const ph = pose0.h + (pose1.h - pose0.h) * alpha;
+    const ppitch = pose0.pitch + (pose1.pitch - pose0.pitch) * alpha;
     const steerInput = steer;
     const speedNorm = Math.min(1, Math.abs(state.speed) / 8.0);
     visual.root.position.set(px, 0.08 + py, pz);
@@ -811,7 +815,7 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
       ? state.driftDir * 0.08
       : steerInput * 0.045 * speedNorm;
     const targetPitch = state.isAirborne
-      ? state.jumpPitch
+      ? ppitch
       : state.isBoosting
       ? -0.035
       : throttle < 0 && state.speed > 2
@@ -885,10 +889,10 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
       visual.sparkR.rotation.y -= dt * 14;
     }
 
-    if (camera) updateChaseCamera(dt, px, pz, ph);
+    if (camera) updateChaseCamera(dt, px, py, pz, ph);
   }
 
-  function updateChaseCamera(dt, px, pz, heading) {
+  function updateChaseCamera(dt, px, py, pz, heading) {
     const fx = Math.sin(heading);
     const fz = Math.cos(heading);
     const rx = fz;
@@ -896,7 +900,7 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
 
     const speedRatio = Math.min(1, Math.abs(state.speed) / BASE_MAX_SPEED);
     const followDist = 10.6 + speedRatio * 1.4 + (state.isBoosting ? 1.1 : 0);
-    const followHeight = 4.6 + speedRatio * 0.45 + state.jumpY * 0.85;
+    const followHeight = 4.6 + speedRatio * 0.45 + py * 0.82;
     const driftSideOffset = state.driftVisualYaw * 2.4;
 
     desiredCamPos.set(
@@ -906,7 +910,7 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
     );
     desiredCamTarget.set(
       px + fx * (6.2 + speedRatio * 2.0),
-      1.35 + state.jumpY * 0.75,
+      1.35 + py * 0.72,
       pz + fz * (6.2 + speedRatio * 2.0)
     );
 
@@ -915,9 +919,12 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
       camTarget.copy(desiredCamTarget);
       camInitialized = true;
     } else {
-      const posAlpha = 1 - Math.exp(-7.5 * dt);
-      const tgtAlpha = 1 - Math.exp(-11.0 * dt);
-      camPos.lerp(desiredCamPos, posAlpha);
+      const posAlpha = 1 - Math.exp(-8.5 * dt);
+      const yAlpha = 1 - Math.exp(-12.5 * dt);
+      const tgtAlpha = 1 - Math.exp(-12.5 * dt);
+      camPos.x += (desiredCamPos.x - camPos.x) * posAlpha;
+      camPos.y += (desiredCamPos.y - camPos.y) * yAlpha;
+      camPos.z += (desiredCamPos.z - camPos.z) * posAlpha;
       camTarget.lerp(desiredCamTarget, tgtAlpha);
     }
 

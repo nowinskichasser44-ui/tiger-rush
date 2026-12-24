@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { canvasTex,
   PALETTE,
   mat,
@@ -7,6 +8,8 @@ import { canvasTex,
   roofMaterial,
   scoreboardTexture,
   stadiumFasciaTexture,
+  midfieldLogoTexture,
+  endzoneWordTexture,
   hotelSignTexture,
   lampPoolTexture
 } from './style.js';
@@ -101,6 +104,49 @@ export function buildTrees(points, seed = 11, redbudShare = 0.18, autumn = false
     });
     if (crowns) group.add(crowns);
   }
+  return group;
+}
+
+/**
+ * Stylized low-poly 3D grass blade tufts & clover clusters (1 single non-shadowed InstancedMesh draw call)
+ * adding rich diorama turf depth along lawns and grassy shoulders with negligible GPU cost.
+ */
+export function buildGrassTufts(points) {
+  if (!points.length) return null;
+  const group = new THREE.Group();
+  group.name = 'GrassTufts';
+  const blades = [];
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.25;
+    const cone = new THREE.ConeGeometry(0.16, 0.52, 3, 1);
+    cone.translate(0, 0.24, 0);
+    cone.rotateZ(0.26);
+    cone.rotateY(a);
+    cone.translate(Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12);
+    const ni = cone.index ? cone.toNonIndexed() : cone;
+    ni.deleteAttribute('uv');
+    blades.push(ni);
+  }
+  const tuftGeo = mergeGeometries(blades, false);
+  blades.forEach((b) => b.dispose());
+
+  const tuftMat = mat('grassTuftMat', () =>
+    new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true })
+  );
+  const mesh = new THREE.InstancedMesh(tuftGeo, tuftMat, points.length);
+  const colors = [0x5e9a45, 0x6faa4e, 0x4f8a3c, 0x7cb356];
+  const col = new THREE.Color();
+  points.forEach((p, i) => {
+    dummy.position.set(p.x, 0.01, p.z);
+    dummy.rotation.set(0, p.rot, 0);
+    dummy.scale.set(p.s, p.sy, p.s);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    mesh.setColorAt(i, col.setHex(colors[i % colors.length]));
+  });
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  group.add(mesh);
   return group;
 }
 
@@ -865,7 +911,10 @@ export function buildMemorialStadium(stadiumBBox, track, preset = 'afternoon', s
     g.add(band);
   }
 
-  for (const ez of [fieldCenterZ - 64, fieldCenterZ + 84]) {
+  for (const [ez, word, rotZ] of [
+    [fieldCenterZ - 64, 'MIZZOU', Math.PI],
+    [fieldCenterZ + 84, 'TIGERS', Math.PI]
+  ]) {
     const endzone = new THREE.Mesh(new THREE.PlaneGeometry(72, 18), black);
     endzone.rotation.x = -Math.PI / 2;
     endzone.position.set(fx, 0.088, ez);
@@ -875,15 +924,61 @@ export function buildMemorialStadium(stadiumBBox, track, preset = 'afternoon', s
     const trimS = new THREE.Mesh(new THREE.PlaneGeometry(72, 1.4), gold);
     trimS.rotation.x = -Math.PI / 2;
     trimS.position.set(fx, 0.092, ez + 8.5);
-    g.add(endzone, trimN, trimS);
+    // Bold collegiate gold endzone lettering ("MIZZOU" / "TIGERS")
+    const wordMat = mat(`ezWordMat:${word}`, () =>
+      new THREE.MeshBasicMaterial({
+        map: endzoneWordTexture(word),
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2
+      })
+    );
+    const wordPlane = new THREE.Mesh(new THREE.PlaneGeometry(54, 13.5), wordMat);
+    wordPlane.rotation.x = -Math.PI / 2;
+    wordPlane.rotation.z = rotZ;
+    wordPlane.position.set(fx, 0.094, ez);
+    wordPlane.castShadow = false;
+    wordPlane.renderOrder = 2;
+    g.add(endzone, trimN, trimS, wordPlane);
   }
   const yardMat = solid(PALETTE.turfLine, { roughness: 0.9 });
+  const fiftyZ = fieldCenterZ + 10; // exact 50-yard line midpoint between North & South goal lines
   for (let yz = fieldCenterZ - 50; yz <= fieldCenterZ + 70; yz += 12) {
-    const line = new THREE.Mesh(new THREE.PlaneGeometry(70, 0.45), yardMat);
+    const isFifty = Math.abs(yz - fiftyZ) < 0.5;
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(70, isFifty ? 0.85 : 0.45), isFifty ? gold : yardMat);
     line.rotation.x = -Math.PI / 2;
-    line.position.set(fx, 0.088, yz);
+    line.position.set(fx, 0.089, yz);
     g.add(line);
+    // NCAA hash marks & yard-line number diamonds outside the center driving lane
+    if (!isFifty) {
+      for (const hx of [-24, -11, 11, 24]) {
+        const hash = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.45), yardMat);
+        hash.rotation.x = -Math.PI / 2;
+        hash.position.set(fx + hx, 0.089, yz + 6);
+        g.add(hash);
+      }
+    }
   }
+
+  // Iconic 50-Yard-Line Center-Field Mizzou Block "M" Logo Medallion (sits cleanly above turf strip at y = 0.095)
+  const logoMat = mat(`midfieldLogoMat:${isLit}`, () =>
+    new THREE.MeshBasicMaterial({
+      map: midfieldLogoTexture(),
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3
+    })
+  );
+  const centerLogo = new THREE.Mesh(new THREE.PlaneGeometry(25, 25), logoMat);
+  centerLogo.rotation.x = -Math.PI / 2;
+  // Orient upright for players plunging South off Rock M down Faurot Field!
+  centerLogo.rotation.z = Math.PI;
+  centerLogo.position.set(fx, 0.095, fiftyZ);
+  centerLogo.castShadow = false;
+  centerLogo.renderOrder = 3;
+  g.add(centerLogo);
   // White sideline boundaries + sideline team benches & shelters (36 m off centerline, strictly outside road!)
   for (const side of [-1, 1]) {
     const sideline = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 166), yardMat);

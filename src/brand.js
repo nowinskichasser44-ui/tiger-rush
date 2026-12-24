@@ -552,14 +552,20 @@ export function buildMizzouDressing(scene, track, world, { preset = 'afternoon',
   scene.add(group);
 
   let last = 0;
+  let fanTick = 0;
   return {
     group,
     update(t, carPos, leadInActive) {
       const dt = Math.min(0.05, Math.max(0, t - last));
       last = t;
+      fanTick++;
       pawGroup.visible = !!leadInActive;
-      for (const s of stands) {
+      for (let si = 0; si < stands.length; si++) {
+        const s = stands[si];
         const d = carPos ? s.pos.distanceTo(carPos) : 999;
+        // Skip per-frame 360-matrix InstancedMesh uploads for distant stands (>90 m)
+        if (d > 90) continue;
+        if (d > 48 && (fanTick + si) % 2 !== 0) continue;
         const excite = Math.max(0, Math.min(1, 1 - (d - 12) / 45));
         s.animate(t, excite);
       }

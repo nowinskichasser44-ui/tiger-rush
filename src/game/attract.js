@@ -16,10 +16,12 @@ export function createAttract(stage, camera) {
   const n = F.length;
   car.spawn(F[0].pos.clone(), Math.atan2(F[0].tangent.x, F[0].tangent.z), 0);
   car.visual.flameL.visible = car.visual.flameR.visible = false;
-  camera.fov = 55;
+  camera.fov = 52;
   camera.updateProjectionMatrix();
   let dist = 0;
   let clock = 0;
+  const pos = new THREE.Vector3();
+  const tan = new THREE.Vector3();
 
   return {
     atmos,
@@ -28,17 +30,17 @@ export function createAttract(stage, camera) {
       clock = (clock + dt) % (SHOT_LEN * 3);
       const fi = (dist / track.totalLength) * n;
       const i0 = Math.floor(fi) % n;
-      const pos = F[i0].pos.clone().lerp(F[(i0 + 1) % n].pos, fi - Math.floor(fi));
-      const tan = F[i0].tangent.clone().lerp(F[(i0 + 3) % n].tangent, 0.5).normalize();
+      pos.copy(F[i0].pos).lerp(F[(i0 + 1) % n].pos, fi - Math.floor(fi));
+      tan.copy(F[i0].tangent).lerp(F[(i0 + 3) % n].tangent, 0.5).normalize();
       car.visual.root.position.set(pos.x, 0.08, pos.z);
       car.visual.root.rotation.y = Math.atan2(tan.x, tan.z);
 
       const shot = Math.floor(clock / SHOT_LEN);
       const k = (clock % SHOT_LEN) / SHOT_LEN;
       if (shot === 0) {
-        // slow orbit over Francis Quad, framing Jesse Hall's dome
+        // tighter orbit over Francis Quad, framing Jesse Hall's dome while frustum-culling outer blocks
         const ang = time * 0.05 + 2;
-        camera.position.set(QUAD.x + Math.cos(ang) * 150, 64 + Math.sin(time * 0.1) * 5, QUAD.z + Math.sin(ang) * 150);
+        camera.position.set(QUAD.x + Math.cos(ang) * 124, 48 + Math.sin(time * 0.1) * 4, QUAD.z + Math.sin(ang) * 124);
         camera.lookAt(QUAD.x + 6, 6, QUAD.z + 6);
       } else if (shot === 1) {
         // tracking shot alongside the kart
@@ -50,7 +52,8 @@ export function createAttract(stage, camera) {
         camera.position.lerpVectors(PUSH_FROM, PUSH_TO, k);
         camera.lookAt(JESSE);
       }
-      atmos.follow(camera.position);
+      // Throttle shadow-map regeneration to 30 Hz during slow title flyover to prevent cover-page frame drops
+      atmos.follow(camera.position, { throttle: 2 });
       world.updateLights(pos);
       dressing.update(time, pos, false);
     }

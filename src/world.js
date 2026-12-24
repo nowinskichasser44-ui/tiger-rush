@@ -23,6 +23,7 @@ import {
 } from './style.js';
 import {
   buildTrees,
+  buildGrassTufts,
   buildTreeline,
   buildLampposts,
   buildChainFence,
@@ -682,6 +683,40 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   }
   const redbudShare = trackData.season === 'spring' && !isAutumn ? 0.2 : 0;
   group.add(buildTrees(treePts, 99, redbudShare, isAutumn));
+
+  // 10. Low-poly 3D grass tufts & clover clusters along grassy shoulders & campus lawns (1 non-shadowed draw call)
+  if (zone !== 'downtown') {
+    const tuftPts = [];
+    for (let i = 0; i < nF; i += 2) {
+      const f = track.frames[i];
+      if (f.surface === 'turf') continue;
+      for (const side of [-1, 1]) {
+        const edge = side < 0 ? -f.leftOffset : f.rightOffset;
+        for (let k = 0; k < 2; k++) {
+          const h1 = hash01(i * 3 + k, side, 41);
+          if (h1 < 0.32) continue;
+          const off = edge + 2.4 + hash01(side, i * 5 + k, 13) * 14.0;
+          const jitter = (hash01(k, i, side) - 0.5) * 2.4;
+          const x = f.pos.x + f.right.x * off * side + f.tangent.x * jitter;
+          const z = f.pos.z + f.right.z * off * side + f.tangent.z * jitter;
+          const my = -z;
+          if (inBowl(x, my) || insideAny(pavedPolygons, x, my) || nearStreet(x, my)) continue;
+          if (track.getNearestTrackFrame(x, z).dist < edge + 2.0) continue;
+          if (track.leadFrames?.some((lf) => Math.hypot(lf.pos.x - x, lf.pos.z - z) < 6.2)) continue;
+          if (!isClearOfBuildings(x, z, 0.8, 0.8, 0.8)) continue;
+          tuftPts.push({
+            x,
+            z,
+            rot: h1 * 6.28,
+            s: 0.72 + hash01(i, k, 71) * 0.65,
+            sy: 0.68 + hash01(k, i, 89) * 0.6
+          });
+        }
+      }
+    }
+    const tufts = buildGrassTufts(tuftPts);
+    if (tufts) group.add(tufts);
+  }
 
   group.add(buildTreeline(bbox, isAutumn, (x, z, w) =>
     !isClearOfBuildings(x, z, w, w, 0) ||

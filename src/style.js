@@ -554,32 +554,44 @@ export function solid(color, opts = {}) {
 }
 
 /* ---------- Ground & track textures (world-meter UVs) ---------- */
-/** Subtle organic unstriped meadow/campus turf for the base ground plane (eliminates flat plastic green). */
+/** Rich multi-scale organic meadow/campus turf for the 3.2 km base ground plane (512px, 20m world tile). */
 export function groundGrassTexture() {
   return cached('groundGrass', () => {
-    const t = canvasTex(256, 256, (g, w, h) => {
+    const t = canvasTex(512, 512, (g, w, h) => {
       const r = rng(19);
-      g.fillStyle = hex(PALETTE.groundGrass);
+      g.fillStyle = '#7ea650';
       g.fillRect(0, 0, w, h);
-      // Soft organic tonal patches so distant ground has gentle diorama texture without harsh stripes
-      for (let i = 0; i < 42; i++) {
+      // Warm sunlit & cool shaded organic meadow dapples (seamless wraparound)
+      for (let i = 0; i < 75; i++) {
         const x = r() * w;
         const y = r() * h;
-        const rad = 18 + r() * 42;
-        const grad = g.createRadialGradient(x, y, 2, x, y, rad);
-        const lighter = r() < 0.5;
-        grad.addColorStop(0, lighter ? 'rgba(154,186,102,0.22)' : 'rgba(104,138,68,0.20)');
-        grad.addColorStop(1, 'rgba(143,168,98,0)');
-        g.fillStyle = grad;
-        g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+        const rad = 28 + r() * 68;
+        const lighter = r() < 0.52;
+        for (const ox of [-w, 0, w]) {
+          for (const oy of [-h, 0, h]) {
+            if (x + ox + rad < 0 || x + ox - rad > w || y + oy + rad < 0 || y + oy - rad > h) continue;
+            const grad = g.createRadialGradient(x + ox, y + oy, 2, x + ox, y + oy, rad);
+            grad.addColorStop(0, lighter ? 'rgba(158,196,96,0.22)' : 'rgba(86,126,52,0.20)');
+            grad.addColorStop(1, 'rgba(126,166,80,0)');
+            g.fillStyle = grad;
+            g.fillRect(x + ox - rad, y + oy - rad, rad * 2, rad * 2);
+          }
+        }
       }
-      // Fine turf grain
-      for (let i = 0; i < 2200; i++) {
-        g.fillStyle = `rgba(${r() < 0.5 ? '235,245,195' : '42,74,24'},${0.04 + r() * 0.05})`;
-        g.fillRect(r() * w, r() * h, 2, 2);
+      // Crisp directional grass-blade strokes + fine clover/wildflower micro-speckles
+      for (let i = 0; i < 6500; i++) {
+        const bx = r() * w;
+        const by = r() * h;
+        const light = r() < 0.5;
+        g.fillStyle = light ? `rgba(196,224,132,${0.08 + r() * 0.09})` : `rgba(54,92,32,${0.08 + r() * 0.09})`;
+        g.fillRect(bx, by, 1.6, 3.5 + r() * 3.0);
+      }
+      for (let i = 0; i < 260; i++) {
+        g.fillStyle = r() < 0.7 ? 'rgba(232,242,190,0.18)' : 'rgba(241,196,75,0.16)';
+        g.fillRect(r() * w, r() * h, 2.2, 2.2);
       }
     });
-    t.repeat.set(64, 64);
+    t.repeat.set(160, 160);
     return t;
   });
 }
@@ -631,23 +643,45 @@ export function runningTrackTexture() {
 
 export function lawnTexture(striped) {
   return cached('lawn:' + striped, () => {
-    const t = canvasTex(256, 256, (g, w, h) => {
-      const r = rng(7);
+    const t = canvasTex(512, 512, (g, w, h) => {
+      const r = rng(striped ? 17 : 7);
       if (striped) {
+        // Feathered collegiate mowing bands + subtle cross-cut plaid turf sheen (Francis Quad & Peace Park)
+        const bandW = w / 4;
+        for (let x = 0; x < w; x += 2) {
+          const phase = Math.sin((x / bandW) * Math.PI);
+          const mix = 0.5 + 0.5 * Math.tanh(phase * 2.6);
+          const R = Math.round(114 + (145 - 114) * mix);
+          const G = Math.round(159 + (192 - 159) * mix);
+          const B = Math.round(72 + (94 - 72) * mix);
+          g.fillStyle = `rgb(${R},${G},${B})`;
+          g.fillRect(x, 0, 2, h);
+        }
+        // Subtle horizontal cross-cut mowing sheen
         for (let i = 0; i < 4; i++) {
-          g.fillStyle = hex(i % 2 ? PALETTE.lawnLight : PALETTE.lawnDark);
-          g.fillRect((i * w) / 4, 0, w / 4, h);
+          g.fillStyle = i % 2 ? 'rgba(255,250,210,0.045)' : 'rgba(25,55,15,0.045)';
+          g.fillRect(0, (i * h) / 4, w, h / 4);
         }
       } else {
         g.fillStyle = hex(PALETTE.campusGreen);
         g.fillRect(0, 0, w, h);
+        for (let i = 0; i < 36; i++) {
+          const x = r() * w, y = r() * h, rad = 36 + r() * 64;
+          const grad = g.createRadialGradient(x, y, 2, x, y, rad);
+          grad.addColorStop(0, r() < 0.5 ? 'rgba(164,204,104,0.18)' : 'rgba(92,138,58,0.16)');
+          grad.addColorStop(1, 'rgba(134,169,90,0)');
+          g.fillStyle = grad;
+          g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+        }
       }
-      for (let i = 0; i < 1400; i++) {
-        g.fillStyle = `rgba(${r() < 0.5 ? '255,255,220' : '20,50,10'},${0.05 + r() * 0.05})`;
-        g.fillRect(r() * w, r() * h, 2, 3);
+      // Fine directional turf blades
+      for (let i = 0; i < 5200; i++) {
+        const bx = r() * w, by = r() * h;
+        g.fillStyle = r() < 0.52 ? `rgba(225,245,175,${0.06 + r() * 0.07})` : `rgba(30,68,18,${0.06 + r() * 0.07})`;
+        g.fillRect(bx, by, 1.5, 3.2 + r() * 2.5);
       }
     });
-    t.repeat.set(1 / 24, 1 / 24);
+    t.repeat.set(1 / 20, 1 / 20);
     return t;
   });
 }
@@ -697,17 +731,21 @@ export function asphaltTexture() {
   });
 }
 
-/** Mowed turf strip for grass/field sections (Faurot Field adds its own yard lines). */
+/** Mowed turf strip for grass/field sections (Faurot Field adds its own yard lines & 50-yard logo). */
 export function turfTexture() {
   return cached('turf', () => {
-    const t = canvasTex(256, 256, (g, w, h) => {
+    const t = canvasTex(512, 512, (g, w, h) => {
+      const r = rng(23);
       g.fillStyle = hex(PALETTE.turfLight);
       g.fillRect(0, 0, w, h / 2);
       g.fillStyle = hex(PALETTE.turfDark);
       g.fillRect(0, h / 2, w, h / 2);
-      g.fillStyle = 'rgba(255,255,240,0.06)';
-      for (let i = 0; i < 600; i++) {
-        g.fillRect((i * 73) % w, (i * 137) % h, 2, 3);
+      // Soft mow transition seam
+      g.fillStyle = 'rgba(84,145,56,0.45)';
+      g.fillRect(0, h / 2 - 6, w, 12);
+      for (let i = 0; i < 3600; i++) {
+        g.fillStyle = r() < 0.5 ? 'rgba(235,255,205,0.07)' : 'rgba(18,52,12,0.07)';
+        g.fillRect(r() * w, r() * h, 1.8, 3.2);
       }
     });
     t.repeat.set(1, 0.5);
@@ -773,6 +811,111 @@ export function scoreboardTexture() {
       g.fillStyle = hex(PALETTE.whiteTrim);
       g.font = font(700, 28);
       g.fillText('FAUROT FIELD · TIGER RUSH', w / 2, 212);
+    }, { repeat: false })
+  );
+}
+
+/** Faurot Field 50-yard-line center emblem: collegiate Black & Gold Block "M" medallion. */
+export function midfieldLogoTexture() {
+  return cached('midfieldLogo', () =>
+    canvasTex(512, 512, (g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      const cx = w / 2, cy = h / 2;
+
+      // Outer athletic black-gold-white medallion ring
+      g.save();
+      g.beginPath();
+      g.arc(cx, cy, 226, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(17,17,17,0.92)';
+      g.fill();
+      g.lineWidth = 14;
+      g.strokeStyle = hex(PALETTE.gold);
+      g.stroke();
+
+      g.beginPath();
+      g.arc(cx, cy, 206, 0, Math.PI * 2);
+      g.lineWidth = 5;
+      g.strokeStyle = hex(PALETTE.whiteTrim);
+      g.stroke();
+
+      // Inner dark turf-tinted shield backdrop with subtle diagonal tiger stripes
+      g.beginPath();
+      g.arc(cx, cy, 198, 0, Math.PI * 2);
+      g.clip();
+      g.fillStyle = 'rgba(24,28,22,0.86)';
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = 'rgba(241,184,45,0.16)';
+      for (let i = -260; i < 520; i += 48) {
+        g.beginPath();
+        g.moveTo(i, 0);
+        g.lineTo(i + 22, 0);
+        g.lineTo(i - 90, h);
+        g.lineTo(i - 112, h);
+        g.closePath();
+        g.fill();
+      }
+      g.restore();
+
+      // Iconic Collegiate Block "M" with bold black outer stroke, crisp white trim, and Mizzou Gold fill
+      const drawBlockM = () => {
+        g.beginPath();
+        // Classic collegiate slab-serif Block M polygon centered at (256, 250)
+        const pts = [
+          [116, 356], [116, 326], [134, 326], [134, 166], [116, 166], [116, 136],
+          [194, 136], [256, 256], [318, 136],
+          [396, 136], [396, 166], [378, 166], [378, 326], [396, 326], [396, 356],
+          [308, 356], [308, 326], [324, 326], [324, 218], [268, 324], [244, 324],
+          [188, 218], [188, 326], [204, 326], [204, 356]
+        ];
+        g.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+        g.closePath();
+      };
+
+      g.lineJoin = 'miter';
+      g.miterLimit = 6;
+      drawBlockM();
+      g.lineWidth = 24;
+      g.strokeStyle = hex(PALETTE.black);
+      g.stroke();
+
+      drawBlockM();
+      g.lineWidth = 12;
+      g.strokeStyle = hex(PALETTE.whiteTrim);
+      g.stroke();
+
+      drawBlockM();
+      g.fillStyle = hex(PALETTE.gold);
+      g.fill();
+
+      // Bottom collegiate wordmark ribbon inside the ring
+      g.font = 'italic 800 34px "Saira Condensed", "Arial Narrow", sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.lineWidth = 7;
+      g.strokeStyle = hex(PALETTE.black);
+      g.strokeText('MIZZOU  TIGERS', cx, 402);
+      g.fillStyle = hex(PALETTE.whiteTrim);
+      g.fillText('MIZZOU  TIGERS', cx, 402);
+    }, { repeat: false })
+  );
+}
+
+/** Painted collegiate endzone wordmark ("MIZZOU" / "TIGERS") for Faurot Field endzones. */
+export function endzoneWordTexture(word = 'MIZZOU') {
+  return cached(`endzoneWord:${word}`, () =>
+    canvasTex(1024, 256, (g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      g.font = 'italic 800 184px "Saira Condensed", "Arial Narrow", sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      if ('letterSpacing' in g) g.letterSpacing = '18px';
+      g.lineJoin = 'round';
+      g.lineWidth = 14;
+      g.strokeStyle = hex(PALETTE.whiteTrim);
+      g.strokeText(word, w / 2, h / 2 + 6);
+      g.fillStyle = hex(PALETTE.gold);
+      g.fillText(word, w / 2, h / 2 + 6);
     }, { repeat: false })
   );
 }
@@ -922,7 +1065,9 @@ export function setupAtmosphere(scene, renderer, preset = 'afternoon', { shadows
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = cfg.exposure;
   renderer.shadowMap.enabled = shadows;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
 
   const skyGeo = new THREE.SphereGeometry(1500, 24, 12);
   const skyMat = new THREE.ShaderMaterial({
@@ -956,7 +1101,7 @@ export function setupAtmosphere(scene, renderer, preset = 'afternoon', { shadows
   const sun = new THREE.DirectionalLight(cfg.sunColor, cfg.sunIntensity);
   sun.castShadow = shadows;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
-  const ext = 120;
+  const ext = 105;
   Object.assign(sun.shadow.camera, {
     near: 10,
     far: 420,
@@ -970,6 +1115,9 @@ export function setupAtmosphere(scene, renderer, preset = 'afternoon', { shadows
   scene.add(sun, sun.target);
 
   const sunDir = new THREE.Vector3(...cfg.sunDir).normalize();
+  let lastShadowX = Infinity;
+  let lastShadowZ = Infinity;
+  let shadowTick = 0;
 
   // nothing can be seen past the fog, so nothing past it is drawn
   const viewDistance = cfg.fogFar + 40;
@@ -983,9 +1131,18 @@ export function setupAtmosphere(scene, renderer, preset = 'afternoon', { shadows
     sky,
     sun,
     hemi,
-    follow(target) {
+    follow(target, { throttle = 1 } = {}) {
       sun.position.set(target.x + sunDir.x * 200, sunDir.y * 200, target.z + sunDir.z * 200);
       sun.target.position.set(target.x, 0, target.z);
+      if (shadows) {
+        shadowTick++;
+        const moved = Math.hypot(target.x - lastShadowX, target.z - lastShadowZ);
+        if (throttle <= 1 || shadowTick % throttle === 0 || moved > 2.0) {
+          lastShadowX = target.x;
+          lastShadowZ = target.z;
+          renderer.shadowMap.needsUpdate = true;
+        }
+      }
     },
     dispose() {
       scene.remove(sky, hemi, sun, sun.target);

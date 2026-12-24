@@ -260,12 +260,18 @@ export function createKartFx(scene, { lowEnd = false, overlay = null } = {}) {
     const fast = Math.max(0, (speed - 27) / 10);
     const targetLines = s.isBoosting ? 0.55 + Math.min(0.35, fast * 0.4) : Math.min(0.2, fast * 0.5);
     linesA += (targetLines - linesA) * (1 - Math.exp(-8 * dt));
-    if (elLines) elLines.style.opacity = linesA < 0.01 ? '0' : linesA.toFixed(3);
+    if (elLines) {
+      const showL = linesA >= 0.01;
+      elLines.classList.toggle('on', showL);
+      if (showL) elLines.style.opacity = linesA.toFixed(3);
+    }
     if (elFlash) {
-      if (flash > 0.005) {
+      const showF = flash > 0.005;
+      elFlash.classList.toggle('on', showF);
+      if (showF) {
         elFlash.style.opacity = flash.toFixed(3);
         elFlash.style.setProperty('--flash', flashCol);
-      } else elFlash.style.opacity = '0';
+      }
     }
     flash *= Math.exp(-7 * dt);
   }
@@ -310,8 +316,8 @@ export function createKartFx(scene, { lowEnd = false, overlay = null } = {}) {
     skids.clear();
     flash = 0;
     linesA = 0;
-    if (elLines) elLines.style.opacity = '0';
-    if (elFlash) elFlash.style.opacity = '0';
+    if (elLines) { elLines.classList.remove('on'); elLines.style.opacity = '0'; }
+    if (elFlash) { elFlash.classList.remove('on'); elFlash.style.opacity = '0'; }
   }
 
   return { update, event, reset };

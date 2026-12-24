@@ -56,13 +56,23 @@ export const settings = {
  * auto = high on desktop, medium on phones/tablets.
  */
 export function resolveQuality() {
+  const isAuto = data.quality === 'auto';
   let q = data.quality;
-  if (q === 'auto') {
+  if (isAuto) {
     const small = Math.min(window.innerWidth, window.innerHeight) < 600;
     q = isTouchDevice || small ? 'medium' : 'high';
   }
   const dpr = window.devicePixelRatio || 1;
-  if (q === 'high') return { name: q, pixelRatio: Math.min(dpr, 2), shadows: true, shadowSize: 2048, antialias: true };
-  if (q === 'medium') return { name: q, pixelRatio: Math.min(dpr, 1.5), shadows: true, shadowSize: 1024, antialias: true };
+  if (q === 'high') {
+    // On Auto, cap DPR at 1.5 + 1536 shadow map so HiDPI / Retina integrated-GPU laptops sustain smooth 60 FPS
+    return {
+      name: q,
+      pixelRatio: Math.min(dpr, isAuto ? 1.5 : 1.75),
+      shadows: true,
+      shadowSize: isAuto ? 1536 : 2048,
+      antialias: true
+    };
+  }
+  if (q === 'medium') return { name: q, pixelRatio: Math.min(dpr, 1.35), shadows: true, shadowSize: 1024, antialias: true };
   return { name: q, pixelRatio: Math.min(dpr, 1), shadows: false, shadowSize: 512, antialias: false };
 }

@@ -528,7 +528,7 @@ export function buildTrack(scene, data, { isNight = false } = {}) {
     group.add(startGridBoxes(frames[Math.min(2, frames.length - 1)]));
   }
 
-  // 3. Nearest frame query
+  // 3. Nearest frame query (computes continuous sub-frame arcLen so jumps & progress never stair-step)
   function getNearestTrackFrame(wx, wz) {
     let best = Infinity;
     let bi = 0;
@@ -546,11 +546,19 @@ export function buildTrack(scene, data, { isNight = false } = {}) {
         bz = r.cy;
       }
     }
+    const fa = frames[bi];
+    const fb = frames[(bi + 1) % n];
+    const sdx = fb.pos.x - fa.pos.x;
+    const sdz = fb.pos.z - fa.pos.z;
+    const segLenSq = sdx * sdx + sdz * sdz;
+    const segT = segLenSq > 1e-6 ? Math.max(0, Math.min(1, ((bx - fa.pos.x) * sdx + (bz - fa.pos.z) * sdz) / segLenSq)) : 0;
+    const contArcLen = fa.arcLen + segT * Math.sqrt(segLenSq);
     return {
       index: bi,
       point: new THREE.Vector3(bx, 0, bz),
-      tangent: frames[bi].tangent,
-      frame: frames[bi],
+      tangent: fa.tangent,
+      frame: fa,
+      arcLen: contArcLen,
       dist: Math.sqrt(best)
     };
   }
