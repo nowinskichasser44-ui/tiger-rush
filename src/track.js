@@ -9,7 +9,8 @@ import {
   curbTexture,
   checkerTexture,
   leadInTexture,
-  solid
+  solid,
+  applyWindSway
 } from './style.js';
 import { WALL_GAP, endBox, buildWallLines, createWallCollider, buildWallMeshes } from './walls.js';
 
@@ -358,20 +359,28 @@ function flagPair(frame, halfSpan, isNight) {
   const g = new THREE.Group();
   const pole = new THREE.CylinderGeometry(0.08, 0.1, 4.8, 6);
   pole.translate(0, 2.4, 0);
-  const flagShape = new THREE.Shape();
-  flagShape.moveTo(0, 0);
-  flagShape.lineTo(1.7, -0.5);
-  flagShape.lineTo(0, -1.0);
-  flagShape.closePath();
-  const flag = new THREE.ShapeGeometry(flagShape);
-  flag.translate(0.08, 4.7, 0);
+  // Subdivided pennant geometry so GPU wind-wave ripples smoothly from hoist to tip
+  const flag = new THREE.PlaneGeometry(1.7, 1.0, 4, 1);
+  const pos = flag.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) + 0.85; // 0 at pole .. 1.7 at tip
+    const taper = 1 - x / 1.7;
+    pos.setXYZ(i, x + 0.08, 4.2 + pos.getY(i) * taper, 0);
+  }
+  flag.computeVertexNormals();
   const black = solid(PALETTE.ironBlack, { roughness: 0.6 });
-  const gold = solid(PALETTE.gold, {
-    side: THREE.DoubleSide,
-    roughness: 0.55,
-    emissive: isNight ? PALETTE.gold : 0x000000,
-    emissiveIntensity: isNight ? 0.35 : 0
-  });
+  const gold = mat(`cpFlagWind:${isNight}`, () =>
+    applyWindSway(
+      new THREE.MeshStandardMaterial({
+        color: PALETTE.gold,
+        side: THREE.DoubleSide,
+        roughness: 0.55,
+        emissive: isNight ? PALETTE.gold : 0x000000,
+        emissiveIntensity: isNight ? 0.35 : 0
+      }),
+      { sway: 0.16, freq: 2.8, maxDist: 86, minDist: 38, mode: 'flag' }
+    )
+  );
   for (const s of [-1, 1]) {
     const o = halfSpan * s;
     const p = new THREE.Mesh(pole, black);

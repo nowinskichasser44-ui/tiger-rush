@@ -5,6 +5,9 @@ export const isTouchDevice =
   typeof window !== 'undefined' &&
   (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window || navigator.maxTouchPoints > 1);
 
+const prefersReducedMotion =
+  typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
 const DEFAULTS = {
   master: 80,
   music: 55,
@@ -12,6 +15,7 @@ const DEFAULTS = {
   ambience: 60,
   muted: false,
   quality: 'auto', // auto | high | medium | low
+  reducedMotion: prefersReducedMotion,
   autoAccel: true,
   touchSize: 'm',
   seenDriftTip: false,
@@ -26,6 +30,13 @@ try {
   /* ignore */
 }
 
+function syncDomFlags() {
+  if (typeof document !== 'undefined') {
+    document.documentElement.classList.toggle('reduce-motion', !!data.reducedMotion);
+  }
+}
+syncDomFlags();
+
 const listeners = new Set();
 
 export const settings = {
@@ -35,6 +46,7 @@ export const settings = {
   set(k, v) {
     if (data[k] === v) return;
     data[k] = v;
+    if (k === 'reducedMotion') syncDomFlags();
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
     } catch {
@@ -52,7 +64,7 @@ export const settings = {
 };
 
 /**
- * Resolve the quality preset into renderer numbers.
+ * Resolve the quality preset into renderer numbers and animation LOD budgets.
  * auto = high on desktop, medium on phones/tablets.
  */
 export function resolveQuality() {
@@ -70,9 +82,38 @@ export function resolveQuality() {
       pixelRatio: Math.min(dpr, isAuto ? 1.5 : 1.75),
       shadows: true,
       shadowSize: isAuto ? 1536 : 2048,
-      antialias: true
+      antialias: true,
+      ambientAnim: true,
+      windAmp: 1.0,
+      fountainAnim: true,
+      crowdRate: 1,
+      particleScale: 1.0
     };
   }
-  if (q === 'medium') return { name: q, pixelRatio: Math.min(dpr, 1.35), shadows: true, shadowSize: 1024, antialias: true };
-  return { name: q, pixelRatio: Math.min(dpr, 1), shadows: false, shadowSize: 512, antialias: false };
+  if (q === 'medium') {
+    return {
+      name: q,
+      pixelRatio: Math.min(dpr, 1.35),
+      shadows: true,
+      shadowSize: 1024,
+      antialias: true,
+      ambientAnim: true,
+      windAmp: 0.72,
+      fountainAnim: true,
+      crowdRate: 2,
+      particleScale: 0.72
+    };
+  }
+  return {
+    name: q,
+    pixelRatio: Math.min(dpr, 1),
+    shadows: false,
+    shadowSize: 512,
+    antialias: false,
+    ambientAnim: false,
+    windAmp: 0,
+    fountainAnim: false,
+    crowdRate: 0,
+    particleScale: 0.45
+  };
 }

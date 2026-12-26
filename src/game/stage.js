@@ -30,6 +30,8 @@ export function createStage({ scene, camera, renderer, data }) {
       }
     });
     const dressing = buildMizzouDressing(scene, track, world, { preset, trackId });
+    world.setQuality?.(quality);
+    dressing.setQuality?.(quality);
     world.furnish();
     const car = createArcadeCar(scene, camera, { isNight: atmos.isNight });
     const rivalCars = liveries.map((livery) => createArcadeCar(scene, null, { isNight: atmos.isNight, livery }));

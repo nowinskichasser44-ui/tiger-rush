@@ -254,8 +254,13 @@ export function createHud(track, world, { onRestart, onBackToMenu, renderer, onC
   const elPos = document.getElementById('hud-pos');
   const elFinishPlace = document.getElementById('finish-place');
   const elFinishRanking = document.getElementById('finish-ranking');
+  const elIntroBar = document.getElementById('hud-intro-bar');
+  const elIntroZone = document.getElementById('intro-zone');
+  const elIntroTrack = document.getElementById('intro-track-name');
+  const btnIntroSkip = document.getElementById('btn-intro-skip');
   let rivals = []; // [{ state, color }]
   let lastPosKey = '';
+  let introMode = false;
   const mmCtx = minimapCanvas.getContext('2d');
 
   // Show HUD panels
@@ -274,6 +279,9 @@ export function createHud(track, world, { onRestart, onBackToMenu, renderer, onC
   function relabel() {
     elTrackName.textContent = trackText(track.id, 'name');
     elFinishTitle.textContent = trackText(track.id, 'name');
+    if (elIntroZone) elIntroZone.textContent = `${trackText(track.id, 'tag')} · ${trackText(track.id, 'zone')}`;
+    if (elIntroTrack) elIntroTrack.textContent = trackText(track.id, 'name');
+    if (btnIntroSkip) btnIntroSkip.textContent = isTouchDevice ? t('intro.skipTouch') : t('intro.skip');
     elLapLabel.textContent = isP2P ? t('hud.stage') : t('hud.lap');
     elCurLabel.textContent = isP2P ? t('hud.time') : t('hud.current');
     elBestLabel.textContent = isP2P ? t('hud.bestRun') : t('hud.bestLap');
@@ -283,6 +291,25 @@ export function createHud(track, world, { onRestart, onBackToMenu, renderer, onC
     lastDriftKey = '';
     lastCpIdx = -1;
     if (lastFinish) showFinish(...lastFinish);
+  }
+
+  function setIntroMode(active) {
+    introMode = !!active;
+    elTopLeft.classList.toggle('hidden', introMode);
+    elBottomLeft.classList.toggle('hidden', introMode);
+    elMinimap.classList.toggle('hidden', introMode);
+    if (elIntroBar) elIntroBar.classList.toggle('hidden', !introMode);
+    if (introMode) {
+      elCountdown.classList.add('hidden');
+      elBanner.classList.add('hidden');
+      elWrongWay.classList.add('hidden');
+    }
+  }
+
+  function resetCountdown() {
+    lastCountShown = null;
+    goTimer = 0;
+    elCountdown.classList.add('hidden');
   }
 
   btnRestart.onclick = onRestart;
@@ -387,7 +414,9 @@ export function createHud(track, world, { onRestart, onBackToMenu, renderer, onC
     elWrongWay.classList.add('hidden');
     elFinish.classList.add('hidden');
     elPos.classList.add('hidden');
+    if (elIntroBar) elIntroBar.classList.add('hidden');
     lastPosKey = '';
+    lastCountShown = null;
   }
 
   function drawMinimap(carState, activeCpIdx, leadInActive) {
@@ -612,6 +641,8 @@ export function createHud(track, world, { onRestart, onBackToMenu, renderer, onC
     setRivals(list) {
       rivals = list || [];
     },
+    setIntroMode,
+    resetCountdown,
     renderRanking,
     showBanner,
     showFinish,

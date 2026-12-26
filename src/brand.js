@@ -4,7 +4,7 @@
 // and finish confetti. Everything is placed procedurally from track frames and kept
 // clear of the driving corridor (track.isBoxClearOfCorridor) and of buildings.
 import * as THREE from 'three';
-import { PALETTE } from './style.js';
+import { PALETTE, applyWindSway } from './style.js';
 import { HALF_ROAD_WIDTH, CURB_W } from './track.js';
 
 const GOLD = '#f1b82d';
@@ -141,7 +141,7 @@ function pawTex() {
 
 /* ---------- builders ---------- */
 function atlasPlane(w, h, col, cols, row, rows) {
-  const geo = new THREE.PlaneGeometry(w, h);
+  const geo = new THREE.PlaneGeometry(w, h, 1, 4);
   const uv = geo.attributes.uv;
   for (let i = 0; i < uv.count; i++) {
     uv.setXY(i, (col + uv.getX(i)) / cols, 1 - (row + 1 - uv.getY(i)) / rows);
@@ -261,7 +261,21 @@ function buildGrandstand(len, seed) {
     const n = Math.floor(len / 0.85);
     for (let i = 0; i < n; i++) {
       if (rnd() < 0.12) continue;
-      fans.push({ x: r * 1.1, y: 0.5 + r * 0.55, z: -len / 2 + 0.45 + i * 0.85 + (rnd() - 0.5) * 0.2, phase: rnd() * 6.28, speed: 6 + rnd() * 5, pom: rnd() < 0.4 });
+      fans.push({
+        x: r * 1.1,
+        y: 0.5 + r * 0.55,
+        z: -len / 2 + 0.45 + i * 0.85 + (rnd() - 0.5) * 0.2,
+        phase: rnd() * 6.28,
+        speed: 4.6 + rnd() * 4.8,
+        hopAmp: 0.55 + rnd() * 0.85,
+        swayPhase: rnd() * 6.28,
+        swaySpeed: 1.7 + rnd() * 2.1,
+        swayAmp: 0.05 + rnd() * 0.09,
+        burstOffset: rnd() * 6.28,
+        burstSpeed: 0.7 + rnd() * 0.8,
+        waveDir: rnd() < 0.5 ? -1 : 1,
+        pom: rnd() < 0.45
+      });
     }
   }
   const shirtCols = [0xf1b82d, 0x161616, 0xf1b82d, 0xf4efe6, 0x161616, 0xf1b82d];
@@ -285,17 +299,24 @@ function buildGrandstand(len, seed) {
   function animate(t, excite) {
     let pi = 0;
     fans.forEach((f, i) => {
-      const hop = Math.max(0, Math.sin(t * f.speed + f.phase)) * (0.06 + 0.28 * excite);
+      // Independent cheer pockets + varied frequency/amplitude so fans never bob in lockstep
+      const pocket = 0.55 + 0.45 * Math.sin(t * f.burstSpeed + f.burstOffset + f.z * 0.22);
+      const cheer = (0.28 + 0.72 * excite) * pocket;
+      const hop = Math.max(0, Math.sin(t * f.speed + f.phase)) * (0.045 + 0.26 * cheer) * f.hopAmp;
+      const sway = Math.sin(t * f.swaySpeed + f.swayPhase) * f.swayAmp * (0.5 + 0.8 * excite);
       o.position.set(f.x, f.y + 0.5 + hop, f.z);
-      o.rotation.set(0, 0, 0);
+      o.rotation.set(sway, 0, sway * 0.5);
       o.updateMatrix();
       bodyMesh.setMatrixAt(i, o.matrix);
-      o.position.y = f.y + 1.02 + hop;
+      o.position.set(f.x, f.y + 1.02 + hop, f.z + sway * 0.25);
+      o.rotation.set(0, sway * 1.5, 0);
       o.updateMatrix();
       headMesh.setMatrixAt(i, o.matrix);
       if (f.pom) {
-        const wave = Math.sin(t * f.speed * 1.4 + f.phase);
-        o.position.set(f.x - 0.1, f.y + 1.35 + hop + 0.12 * excite + 0.1 * wave, f.z + 0.25 * wave);
+        const wave = Math.sin(t * (f.speed * 1.15) + f.phase * 1.3) * f.waveDir;
+        const armLift = 0.14 * cheer + 0.12 * Math.abs(wave);
+        o.position.set(f.x - 0.12, f.y + 1.32 + hop + armLift, f.z + 0.28 * wave);
+        o.rotation.set(0, 0, 0);
         o.updateMatrix();
         pomMesh.setMatrixAt(pi++, o.matrix);
       }
@@ -386,16 +407,19 @@ export function buildMizzouDressing(scene, track, world, { preset = 'afternoon',
     return true;
   }
 
-  /* 1. Lamppost banners (two per post, facing traffic) */
+  /* 1. Lamppost banners (two per post, facing traffic, with lightweight GPU wind sway) */
   const bTex = bannerAtlas();
-  const bannerMat = new THREE.MeshStandardMaterial({
-    map: bTex,
-    side: THREE.DoubleSide,
-    roughness: 0.8,
-    emissive: isNight ? 0xffffff : 0x000000,
-    emissiveMap: isNight ? bTex : null,
-    emissiveIntensity: isNight ? 0.35 : 0
-  });
+  const bannerMat = applyWindSway(
+    new THREE.MeshStandardMaterial({
+      map: bTex,
+      side: THREE.DoubleSide,
+      roughness: 0.8,
+      emissive: isNight ? 0xffffff : 0x000000,
+      emissiveMap: isNight ? bTex : null,
+      emissiveIntensity: isNight ? 0.35 : 0
+    }),
+    { sway: 0.11, freq: 2.2, maxDist: 82, minDist: 36, mode: 'banner' }
+  );
   const bannerSets = [[], [], [], []];
   (world.lampPoints || []).forEach((p, i) => {
     const near = track.getNearestTrackFrame(p.x, p.z);
@@ -553,21 +577,28 @@ export function buildMizzouDressing(scene, track, world, { preset = 'afternoon',
 
   let last = 0;
   let fanTick = 0;
+  let crowdRate = 1; // 1 = full (high), 2 = half-rate (medium), 0 = static (low)
   return {
     group,
+    setQuality(q) {
+      if (q && typeof q.crowdRate === 'number') crowdRate = q.crowdRate;
+    },
     update(t, carPos, leadInActive) {
       const dt = Math.min(0.05, Math.max(0, t - last));
       last = t;
       fanTick++;
       pawGroup.visible = !!leadInActive;
-      for (let si = 0; si < stands.length; si++) {
-        const s = stands[si];
-        const d = carPos ? s.pos.distanceTo(carPos) : 999;
-        // Skip per-frame 360-matrix InstancedMesh uploads for distant stands (>90 m)
-        if (d > 90) continue;
-        if (d > 48 && (fanTick + si) % 2 !== 0) continue;
-        const excite = Math.max(0, Math.min(1, 1 - (d - 12) / 45));
-        s.animate(t, excite);
+      if (crowdRate > 0) {
+        for (let si = 0; si < stands.length; si++) {
+          const s = stands[si];
+          const d = carPos ? s.pos.distanceTo(carPos) : 999;
+          // Skip per-frame InstancedMesh uploads for distant stands (>90 m)
+          if (d > 90) continue;
+          const stride = d > 48 ? crowdRate * 2 : crowdRate;
+          if (stride > 1 && (fanTick + si) % stride !== 0) continue;
+          const excite = Math.max(0, Math.min(1, 1 - (d - 12) / 45));
+          s.animate(t, excite);
+        }
       }
       if (confT > 0) {
         confT -= dt;

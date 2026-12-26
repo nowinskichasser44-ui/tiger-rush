@@ -25,6 +25,8 @@ export function createAttract(stage, camera) {
 
   return {
     atmos,
+    world,
+    dressing,
     update(dt, time) {
       dist = (dist + dt * SPEED) % track.totalLength;
       clock = (clock + dt) % (SHOT_LEN * 3);
@@ -55,6 +57,7 @@ export function createAttract(stage, camera) {
       // Throttle shadow-map regeneration to 30 Hz during slow title flyover to prevent cover-page frame drops
       atmos.follow(camera.position, { throttle: 2 });
       world.updateLights(pos);
+      world.updateAmbient?.(dt, time, camera.position);
       dressing.update(time, pos, false);
     }
   };

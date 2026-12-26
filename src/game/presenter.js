@@ -14,6 +14,8 @@ export function createPresenter({ race, track, world, dressing, atmos, car, hud,
   let tipTimer = -1;
   let wrongSoundT = 0;
   let rankT = 0;
+  const presentOpts = { skipCamera: false, reducedMotion: false };
+  const fxOpts = { reducedMotion: false };
   const later = (ms, fn) => {
     const r = run;
     setTimeout(() => alive && r === run && fn(), ms);
@@ -70,12 +72,18 @@ export function createPresenter({ race, track, world, dressing, atmos, car, hud,
 
   return {
     /** After race.reset(). */
-    begin() {
+    begin({ deferBanner = false } = {}) {
       run++;
       tipTimer = settings.get('seenDriftTip') ? -1 : 2;
       wrongSoundT = rankT = 0;
       fx.reset();
       hud.hideFinish();
+      hud.resetCountdown();
+      if (!deferBanner) startBanner();
+    },
+    beginCountdown() {
+      hud.setIntroMode(false);
+      hud.resetCountdown();
       startBanner();
     },
     backOnTrack() {
@@ -84,11 +92,25 @@ export function createPresenter({ race, track, world, dressing, atmos, car, hud,
     },
     bestTime: () => loadBestRecords()[state.trackId] ?? null,
 
+    /** Visual tick while pre-race intro camera owns the viewport. Simulation is held at clock=0. */
+    introFrame(dt, time) {
+      presentOpts.skipCamera = true;
+      presentOpts.reducedMotion = !!settings.get('reducedMotion');
+      for (const r of race.racers) r.car.present(dt, 1, presentOpts);
+      track.updateTrackVisuals(time, state.nextCpIdx, state.tigerWalkActive);
+      world.updateAmbient?.(dt, time, car.state.position);
+      touch.setNitro(car.state.nitro);
+    },
+
     /** Once per rendered frame, after the simulation steps. */
     frame(dt, alpha, time, input) {
+      const reducedMotion = !!settings.get('reducedMotion');
+      presentOpts.skipCamera = false;
+      presentOpts.reducedMotion = reducedMotion;
+      fxOpts.reducedMotion = reducedMotion;
       for (const ev of race.events) on[ev.type]?.(ev);
       race.events.length = 0;
-      for (const r of race.racers) r.car.present(dt, alpha);
+      for (const r of race.racers) r.car.present(dt, alpha, presentOpts);
 
       const s = car.state;
       for (const ev of s.events) {
@@ -120,8 +142,9 @@ export function createPresenter({ race, track, world, dressing, atmos, car, hud,
       track.updateTrackVisuals(time, state.nextCpIdx, state.tigerWalkActive);
       atmos.follow(s.position);
       world.updateLights(s.position);
+      world.updateAmbient?.(dt, time, s.position);
       dressing.update(time, s.position, state.tigerWalkActive);
-      fx.update(dt, s, renderer);
+      fx.update(dt, s, renderer, fxOpts);
       audio.updateCar(dt, s, input, !state.finished);
       let near = null, nd = Infinity;
       for (const r of race.rivals) {

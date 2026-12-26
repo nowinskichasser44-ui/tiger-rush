@@ -1179,6 +1179,138 @@ const ATMOSPHERE_PRESETS = {
   }
 };
 
+export function contactShadowTexture() {
+  return cached('contactShadow', () =>
+    canvasTex(128, 128, (g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      const grad = g.createRadialGradient(w * 0.5, h * 0.5, w * 0.1, w * 0.5, h * 0.5, w * 0.49);
+      grad.addColorStop(0.0, 'rgba(10, 12, 16, 0.58)');
+      grad.addColorStop(0.55, 'rgba(10, 12, 16, 0.36)');
+      grad.addColorStop(0.82, 'rgba(10, 12, 16, 0.12)');
+      grad.addColorStop(1.0, 'rgba(10, 12, 16, 0.0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, w, h);
+    }, { repeat: false })
+  );
+}
+
+/** Tileable soft stylized fountain pool water ripples for Tiger Plaza & Lowry Mall landmarks. */
+export function waterRippleTexture() {
+  return cached('waterRipple', () =>
+    canvasTex(256, 256, (g, w, h) => {
+      g.fillStyle = '#1d9ae0';
+      g.fillRect(0, 0, w, h);
+      // Soft diagonal wave bands & foam highlights (seamless wrap)
+      for (let i = 0; i < 18; i++) {
+        const y = (i / 18) * h;
+        g.strokeStyle = i % 2 === 0 ? 'rgba(215, 244, 255, 0.34)' : 'rgba(12, 92, 148, 0.24)';
+        g.lineWidth = 4 + (i % 3) * 2;
+        g.beginPath();
+        for (let x = 0; x <= w; x += 16) {
+          const wy = y + Math.sin((x / w) * Math.PI * 2 + i * 0.9) * 6;
+          if (x === 0) g.moveTo(x, wy);
+          else g.lineTo(x, wy);
+        }
+        g.stroke();
+      }
+      // Subtle sparkle flecks
+      g.fillStyle = 'rgba(240, 252, 255, 0.45)';
+      for (let i = 0; i < 24; i++) {
+        const x = ((i * 73) % 240) + 8;
+        const y = ((i * 119) % 240) + 8;
+        g.fillRect(x, y, 8, 2);
+      }
+    }, { repeat: true })
+  );
+}
+
+/** Tileable vertical foaming cascade curtain for Tiger Plaza waterfall & Lowry Mall water wall. */
+export function waterfallTexture() {
+  return cached('waterfallCurtain', () =>
+    canvasTex(128, 256, (g, w, h) => {
+      g.fillStyle = 'rgba(138, 218, 248, 0.62)';
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 14; i++) {
+        const x = (i / 14) * w;
+        const bw = 3 + (i % 3) * 2;
+        g.fillStyle = i % 2 === 0 ? 'rgba(242, 252, 255, 0.65)' : 'rgba(186, 236, 255, 0.35)';
+        const y0 = (i * 47) % h;
+        g.fillRect(x, y0, bw, 68);
+        if (y0 + 68 > h) g.fillRect(x, 0, bw, y0 + 68 - h);
+      }
+      // Crest & splash mist streaks
+      g.fillStyle = 'rgba(255, 255, 255, 0.42)';
+      for (let i = 0; i < 16; i++) {
+        g.fillRect((i * 29) % w, (i * 61) % h, 5, 16);
+      }
+    }, { repeat: true })
+  );
+}
+
+/** Shared GPU uniforms for distance-culled wind sway (foliage, flags, banners — 0 extra draw calls). */
+export const ambientWindUniforms = {
+  uWindTime: { value: 0 },
+  uWindAmp: { value: 1.0 },
+  uWindCam: { value: new THREE.Vector3() }
+};
+
+export function updateAmbientWind(time, camPos, amp = 1.0) {
+  ambientWindUniforms.uWindTime.value = time;
+  ambientWindUniforms.uWindAmp.value = amp;
+  if (camPos) ambientWindUniforms.uWindCam.value.copy(camPos);
+}
+
+/**
+ * Injects lightweight GPU vertex wind sway into any MeshStandardMaterial / MeshBasicMaterial.
+ * Distant instances beyond `maxDist` remain 100% static; setting `uWindAmp = 0` freezes all sway.
+ */
+export function applyWindSway(material, {
+  sway = 0.22,
+  freq = 1.9,
+  maxDist = 92.0,
+  minDist = 42.0,
+  mode = 'crown' // 'crown' (trees) | 'banner' (vertical hanging) | 'flag' (horizontal flutter)
+} = {}) {
+  const key = `wind:${mode}:${sway}:${freq}:${maxDist}`;
+  material.customProgramCacheKey = () => key;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = ambientWindUniforms.uWindTime;
+    shader.uniforms.uWindAmp = ambientWindUniforms.uWindAmp;
+    shader.uniforms.uWindCam = ambientWindUniforms.uWindCam;
+    shader.vertexShader =
+      'uniform float uWindTime;\nuniform float uWindAmp;\nuniform vec3 uWindCam;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        if (uWindAmp > 0.001) {
+          #ifdef USE_INSTANCING
+            vec4 wOrigin = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          #else
+            vec4 wOrigin = modelMatrix * vec4(transformed, 1.0);
+          #endif
+          float wDist = distance(wOrigin.xz, uWindCam.xz);
+          float wLod = 1.0 - smoothstep(${minDist.toFixed(1)}, ${maxDist.toFixed(1)}, wDist);
+          float wPhase = wOrigin.x * 0.17 + wOrigin.z * 0.23;
+          float wGust = sin(uWindTime * ${freq.toFixed(2)} + wPhase) + 0.45 * sin(uWindTime * ${(freq * 1.73).toFixed(2)} + wPhase * 1.6);
+          ${
+            mode === 'crown'
+              ? `float wMask = clamp((transformed.y + 1.8) * 0.28, 0.0, 1.0);
+                 transformed.x += wGust * ${sway.toFixed(3)} * wMask * wLod * uWindAmp;
+                 transformed.z += cos(uWindTime * ${(freq * 0.85).toFixed(2)} + wPhase) * ${(sway * 0.55).toFixed(3)} * wMask * wLod * uWindAmp;`
+              : mode === 'banner'
+              ? `float wMask = clamp((0.85 - transformed.y) * 0.6, 0.0, 1.0);
+                 transformed.z += wGust * ${sway.toFixed(3)} * wMask * wLod * uWindAmp;`
+              : `float wMask = clamp(uv.x, 0.0, 1.0);
+                 float wRipple = sin(uWindTime * ${(freq * 2.1).toFixed(2)} + wPhase + uv.x * 4.5) * ${sway.toFixed(3)} * wMask * wLod * uWindAmp;
+                 transformed.x += wRipple * 0.7;
+                 transformed.z += wRipple;`
+          }
+        }`
+      );
+  };
+  return material;
+}
+
 export function setupAtmosphere(scene, renderer, preset = 'afternoon', { shadows = true, shadowSize = 2048 } = {}) {
   const cfg = ATMOSPHERE_PRESETS[preset] || ATMOSPHERE_PRESETS.afternoon;
 

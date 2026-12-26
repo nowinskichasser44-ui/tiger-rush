@@ -19,8 +19,12 @@ import {
   groundGrassTexture,
   pavementGridTexture,
   runningTrackTexture,
-  turfTexture
+  turfTexture,
+  updateAmbientWind,
+  waterRippleTexture,
+  waterfallTexture
 } from './style.js';
+import { settings } from './settings.js';
 import {
   buildTrees,
   buildGrassTufts,
@@ -636,8 +640,10 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   }
 
   // Lowry Mall West Entry Plaza: Two small sculpture Easter eggs (LOWRY MALL monolith fountain + tilted Sundial needle)
+  let hasLowryFountain = false;
   if (bbox.minX <= 222 && bbox.maxX >= 204 && bbox.minY <= 566 && bbox.maxY >= 546) {
     group.add(buildLowryMallSculptures(track));
+    hasLowryFountain = true;
   }
 
   // Lowry Final Turn: Tiger Plaza "OLD MISSOURI" blue waterfall pool + bronze Tiger statue + wide open green lawn
@@ -996,6 +1002,33 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
     colliders.push({ name, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), edges, mapRings: [] });
   }
 
+  let ambientWindAmp = 1.0;
+  let ambientFountain = true;
+
+  function setQuality(q) {
+    if (!q) return;
+    ambientWindAmp = typeof q.windAmp === 'number' ? q.windAmp : 1.0;
+    ambientFountain = q.fountainAnim !== false;
+    if (ambientWindAmp <= 0) updateAmbientWind(0, null, 0);
+  }
+
+  function updateAmbient(dt, time, camPos) {
+    const reduced = !!settings.get('reducedMotion');
+    const effWind = reduced ? ambientWindAmp * 0.2 : ambientWindAmp;
+    updateAmbientWind(time, camPos, effWind);
+    if (ambientFountain && !reduced) {
+      if (hasTigerPlaza) {
+        const rip = waterRippleTexture();
+        rip.offset.x = (rip.offset.x + dt * 0.055) % 1;
+        rip.offset.y = (rip.offset.y + dt * 0.032) % 1;
+      }
+      if (hasTigerPlaza || hasLowryFountain) {
+        const wf = waterfallTexture();
+        wf.offset.y = (wf.offset.y + dt * 0.65) % 1;
+      }
+    }
+  }
+
   return {
     furnish,
     worldGroup: group,
@@ -1009,6 +1042,8 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
     quadLawnRings,
     isPointOnGrass,
     resolveBuildingCollision,
+    setQuality,
+    updateAmbient,
     updateLights: lampGroup.userData.updateLights || (() => {})
   };
 }

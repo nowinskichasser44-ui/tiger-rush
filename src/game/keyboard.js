@@ -8,10 +8,17 @@ const KEYS = {
 };
 
 /** Keyboard → the shared input object, plus menu keys. The app decides what each key may do. */
-export function bindKeyboard(input, { isRacing, isDriving, onEscape, onPause, onEnter, onReset }) {
+export function bindKeyboard(input, { isRacing, isDriving, isIntro, onIntroSkip, onEscape, onPause, onEnter, onReset }) {
   function handle(e, down) {
     const drive = KEYS[e.code];
     if (drive && isRacing() && (e.code === 'Space' || e.code.startsWith('Arrow'))) e.preventDefault();
+    if (down && !e.repeat && isIntro?.()) {
+      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
+        e.preventDefault();
+        onIntroSkip?.();
+        return;
+      }
+    }
     if (down && !e.repeat) {
       if (e.code === 'Escape') return onEscape();
       if (e.code === 'KeyP' && isRacing()) return onPause();

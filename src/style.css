@@ -371,6 +371,42 @@ html.reduce-motion .fx-speedlines { animation: none; }
 .banner.chant .banner-title { color: var(--ink); }
 .banner.chant { background: var(--gold); border-bottom-color: var(--ink); }
 
+/* ---------- pre-race intro overlay (v0.6.6) ---------- */
+.intro-bar {
+  position: fixed; inset: auto calc(var(--edge) + var(--safe-r)) calc(var(--edge) + var(--safe-b)) calc(var(--edge) + var(--safe-l));
+  z-index: 18; display: flex; align-items: flex-end; justify-content: space-between; gap: 14px;
+  pointer-events: none; animation: introBarIn 0.35s ease-out;
+}
+@keyframes introBarIn { from { opacity: 0; } to { opacity: 1; } }
+.intro-title-card {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 9px 18px 10px 16px; background: rgba(17, 18, 21, 0.88);
+  border-left: 4px solid var(--gold); border-radius: 4px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+.intro-zone {
+  font-size: 11px; font-weight: 800; letter-spacing: 0.18em; color: var(--gold); text-transform: uppercase;
+}
+.intro-track-name {
+  font-family: var(--font-num); font-weight: 800; font-style: italic; font-size: 30px; line-height: 1.05; color: var(--text);
+}
+.intro-skip-btn {
+  pointer-events: auto; display: inline-flex; align-items: center; gap: 8px;
+  padding: 9px 16px; border: 2px solid var(--gold); border-radius: 4px;
+  background: rgba(17, 18, 21, 0.86); color: var(--gold);
+  font-weight: 800; font-style: italic; font-size: 15px; letter-spacing: 0.08em;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+  transition: background 0.12s, color 0.12s, transform 0.08s;
+}
+.intro-skip-btn:hover { background: var(--gold); color: var(--ink); }
+.intro-skip-btn:active { transform: scale(0.96); }
+@media (max-height: 560px) {
+  .intro-title-card { padding: 6px 12px; }
+  .intro-track-name { font-size: 22px; }
+  .intro-skip-btn { padding: 7px 12px; font-size: 13.5px; }
+}
+html.reduce-motion .intro-bar { animation: none; }
+
 .countdown {
   position: fixed; top: 34%; left: 50%; transform: translate(-50%, -50%); z-index: 14; pointer-events: none;
   font-family: var(--font-num); font-weight: 800; font-style: italic; font-size: 150px; line-height: 1; white-space: nowrap;

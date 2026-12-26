@@ -207,6 +207,7 @@
                 <button type="button" data-v="low" data-i18n="q.low"></button>
               </div>
             </div>
+            <div class="set-row"><span data-i18n="settings.reducedMotion"></span><button type="button" class="toggle" data-toggle="reducedMotion"></button></div>
             <div class="set-row"><span data-i18n="ui.language"></span><select id="set-lang" class="set-select"></select></div>
           </section>
           <section class="set-group">
@@ -287,6 +288,14 @@
     <div id="hud-banner" class="banner hidden">
       <div id="banner-title" class="banner-title"></div>
       <div id="banner-sub" class="banner-sub"></div>
+    </div>
+
+    <div id="hud-intro-bar" class="intro-bar hidden">
+      <div class="intro-title-card">
+        <span id="intro-zone" class="intro-zone"></span>
+        <span id="intro-track-name" class="intro-track-name"></span>
+      </div>
+      <button id="btn-intro-skip" class="intro-skip-btn" type="button"></button>
     </div>
 
     <div id="hud-countdown" class="countdown hidden"></div>

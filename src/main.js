@@ -16,6 +16,7 @@ import { createStage } from './game/stage.js';
 import { createAttract, ATTRACT_TRACK } from './game/attract.js';
 import { createRace, NO_INPUT } from './game/race.js';
 import { createPresenter } from './game/presenter.js';
+import { createIntro } from './game/intro.js';
 import { createStepper } from './game/loop.js';
 import { bindKeyboard } from './game/keyboard.js';
 
@@ -175,7 +176,11 @@ async function init() {
       cfg,
       rivals: st.rivalCars.map((c, k) => ({ ...RIVALS[k], car: c }))
     });
-    const fx = createKartFx(scene, { lowEnd: quality.name === 'low' || isTouchDevice, overlay: $('fx-overlay') });
+    const fx = createKartFx(scene, {
+      lowEnd: quality.name === 'low' || isTouchDevice,
+      particleScale: quality.particleScale,
+      overlay: $('fx-overlay')
+    });
     const hud = createHud(track, world, {
       onRestart: () => session.restart(),
       onBackToMenu: showSelect,
@@ -184,22 +189,43 @@ async function init() {
     });
     hud.setRivals(race.rivals.map((r) => ({ state: r.car.state, color: r.color })));
     const presenter = createPresenter({ race, track, world, dressing, atmos, car, hud, audio, fx, touch, renderer });
+    const intro = createIntro({ trackId, car, camera, atmos, world, dressing });
+    world.setQuality?.(quality);
+    dressing.setQuality?.(quality);
 
+    let runCount = 0;
     session = {
       trackId,
       race,
       hud,
       atmos,
+      world,
+      dressing,
+      fx,
+      intro,
       presenter,
       restart() {
+        const isRestart = runCount > 0;
+        runCount++;
+        clearInput();
         race.reset(presenter.bestTime());
-        presenter.begin();
+        presenter.begin({ deferBanner: true });
         stepper.reset();
-        if (isTouchDevice) touch.show();
         if (paused) resume();
+        hud.setIntroMode(true);
+        touch.hide();
         audio.setMode('race');
+        intro.start({
+          isRestart,
+          reducedMotion: !!settings.get('reducedMotion'),
+          onDone: () => {
+            presenter.beginCountdown();
+            if (isTouchDevice) touch.show();
+          }
+        });
       },
       backOnTrack() {
+        if (intro.active) return;
         if (race.state.finished) return session.restart();
         race.respawnPlayer();
         presenter.backOnTrack();
@@ -213,7 +239,7 @@ async function init() {
     if (import.meta.env.DEV) {
       // hook for tools/*.cjs: `race` is the live state, `sim` the race object
       window.__tr = {
-        sim: race, race: race.state, rivals: race.rivals, difficulty, track, car, world, camera, scene, input, atmos, renderer, dressing, audio, perf, hud,
+        sim: race, race: race.state, rivals: race.rivals, difficulty, track, car, world, camera, scene, input, atmos, renderer, dressing, audio, perf, hud, intro,
         freeze: (v) => { devFreeze = !!v; }
       };
     }
@@ -252,10 +278,22 @@ async function init() {
       quality = resolveQuality();
       perf.reset({ keepScale: false });
       renderer.setSize(window.innerWidth, window.innerHeight);
+      session?.world?.setQuality?.(quality);
+      session?.dressing?.setQuality?.(quality);
+      session?.fx?.setQuality?.(quality);
+      attract?.world?.setQuality?.(quality);
+      attract?.dressing?.setQuality?.(quality);
     }
   });
   $('btn-hud-pause').addEventListener('click', togglePause);
   $('btn-hud-reset').addEventListener('click', () => session?.backOnTrack());
+  $('btn-intro-skip')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    session?.intro?.skip();
+  });
+  canvas.addEventListener('pointerdown', () => {
+    if (racing() && !paused && session.intro?.active) session.intro.skip();
+  });
 
   onLangChange(() => {
     menu.render();
@@ -267,7 +305,9 @@ async function init() {
 
   bindKeyboard(input, {
     isRacing: () => screen === 'race',
-    isDriving: () => racing() && !paused,
+    isIntro: () => !!(racing() && !paused && session.intro?.active),
+    onIntroSkip: () => session?.intro?.skip(),
+    isDriving: () => !!(racing() && !paused),
     onEscape() {
       if (ui.closeTopModal()) return;
       if (screen === 'race') togglePause();
@@ -353,10 +393,21 @@ async function init() {
     if (racing()) {
       if (!paused && !devFreeze) {
         perf.sample(rawMs);
-        // auto-accelerate (touch): gas is on unless the player brakes
-        const drive = touch.autoAccel && !input.backward ? { ...input, forward: true } : input;
-        const alpha = stepper.advance(dt, (step) => session.race.step(step, drive));
-        session.presenter.frame(dt, alpha, elapsed, drive);
+        if (session.intro?.active) {
+          // Compatibility guard: if an external test jumps countdown straight down, end intro immediately
+          if (session.race.state.countdown < 2.95) {
+            session.intro.skip(true);
+          } else {
+            session.intro.update(dt, elapsed);
+            session.presenter.introFrame(dt, elapsed);
+          }
+        }
+        if (!session.intro?.active) {
+          // auto-accelerate (touch): gas is on unless the player brakes
+          const drive = touch.autoAccel && !input.backward ? { ...input, forward: true } : input;
+          const alpha = stepper.advance(dt, (step) => session.race.step(step, drive));
+          session.presenter.frame(dt, alpha, elapsed, drive);
+        }
       }
     } else if (attract && screen !== 'race') {
       perf.sample(rawMs);

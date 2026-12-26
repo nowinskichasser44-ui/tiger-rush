@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeStaticMeshes } from './merge.js';
-import { PALETTE } from './style.js';
+import { PALETTE, contactShadowTexture } from './style.js';
 
 export const BASE_MAX_SPEED = 30.5;        // ~110 km/h top speed on track (STYLE.md §8 — DO NOT CHANGE)
 export const BOOST_EXTRA_SPEED = 8.5;      // ~140 km/h with nitro
@@ -207,58 +207,67 @@ function createCarMesh(isNight = false, lv = LIVERIES.player, withLight = true) 
     add(new THREE.BoxGeometry(0.075, 0.055, 0.095), gold, s * 0.22, 0.03, -0.03, steerWheel);
   }
 
-  // --- Detailed Stylized Tiger Racer Character ---
-  // Athletic torso in Mizzou racing jacket
-  add(new THREE.CylinderGeometry(0.30, 0.24, 0.56, 8), jacketMat, 0, 0.98, -0.26);
+  // --- Detailed Stylized Tiger Racer Character (articulated driverRig for dynamic body & arm motion) ---
+  // Pivoted cleanly at the driver's hips so leaning into corners, braking & nitro tuck never detach from the seat.
+  const driverRig = new THREE.Group();
+  driverRig.position.set(0, 0.62, -0.26);
+  driverRig.userData.noMerge = true;
+  bodyGroup.add(driverRig);
+
+  // Athletic torso in Mizzou racing jacket (local coords relative to hips at 0, 0.62, -0.26)
+  add(new THREE.CylinderGeometry(0.30, 0.24, 0.56, 8), jacketMat, 0, 0.36, 0, driverRig);
   // Chest armor / gold racing harness V-straps
-  add(new THREE.BoxGeometry(0.46, 0.36, 0.12), black, 0, 1.04, -0.04);
+  add(new THREE.BoxGeometry(0.46, 0.36, 0.12), black, 0, 0.42, 0.22, driverRig);
   for (const s of [-1, 1]) {
-    const strap = add(new THREE.BoxGeometry(0.08, 0.44, 0.06), gold, s * 0.13, 1.04, 0.01);
+    const strap = add(new THREE.BoxGeometry(0.08, 0.44, 0.06), gold, s * 0.13, 0.42, 0.27, driverRig);
     strap.rotation.z = s * 0.14;
     // Broad sculpted shoulder pads in gold tiger stripe trim
-    add(new THREE.SphereGeometry(0.165, 8, 6), gold, s * 0.32, 1.19, -0.24);
-    add(new THREE.BoxGeometry(0.14, 0.07, 0.22), black, s * 0.34, 1.29, -0.24);
+    add(new THREE.SphereGeometry(0.165, 8, 6), gold, s * 0.32, 0.57, 0.02, driverRig);
+    add(new THREE.BoxGeometry(0.14, 0.07, 0.22), black, s * 0.34, 0.67, 0.02, driverRig);
   }
   // Crisp back jacket panel (visible all race from the third-person chase camera!)
   const jacketBackTex = kartTexture('jacketBack', lv);
   const backPanel = add(
     new THREE.PlaneGeometry(0.46, 0.40),
     new THREE.MeshStandardMaterial({ map: jacketBackTex, roughness: 0.65 }),
-    0, 1.07, -0.53
+    0, 0.45, -0.27, driverRig
   );
   backPanel.rotation.y = Math.PI;
   backPanel.castShadow = false;
   // Padded racing collar / HANS neck brace
-  const collar = add(new THREE.TorusGeometry(0.175, 0.055, 6, 12), gold, 0, 1.29, -0.24);
+  const collar = add(new THREE.TorusGeometry(0.175, 0.055, 6, 12), gold, 0, 0.67, 0.02, driverRig);
   collar.rotation.x = Math.PI / 2;
-  add(new THREE.CylinderGeometry(0.11, 0.13, 0.16, 8), furMat, 0, 1.36, -0.24);
+  add(new THREE.CylinderGeometry(0.11, 0.13, 0.16, 8), furMat, 0, 0.74, 0.02, driverRig);
 
-  // Articulated upper arms & forearms reaching cleanly from shoulders to the steering wheel
+  // Articulated left & right arm rigs pivoted at each shoulder, tracking steering wheel turns smoothly
+  const armRigs = {};
   for (const s of [-1, 1]) {
-    const upperArm = add(new THREE.CylinderGeometry(0.09, 0.082, 0.36, 7), jacketMat, s * 0.34, 1.08, -0.08);
+    const arm = new THREE.Group();
+    arm.position.set(s * 0.32, 0.55, 0.02);
+    arm.userData.noMerge = true;
+    driverRig.add(arm);
+    const upperArm = add(new THREE.CylinderGeometry(0.09, 0.082, 0.36, 7), jacketMat, s * 0.02, -0.09, 0.16, arm);
     upperArm.rotation.x = 1.05;
     upperArm.rotation.z = -s * 0.15;
-    // Gold sleeve stripe band
-    const band = add(new THREE.CylinderGeometry(0.095, 0.09, 0.09, 7), gold, s * 0.34, 1.12, -0.14);
+    const band = add(new THREE.CylinderGeometry(0.095, 0.09, 0.09, 7), gold, s * 0.02, -0.05, 0.10, arm);
     band.rotation.x = 1.05;
     band.rotation.z = -s * 0.15;
-    // Elbow pad
-    add(new THREE.SphereGeometry(0.085, 7, 5), black, s * 0.33, 0.99, 0.07);
-    // Forearm angling neatly into the gloved paws on the wheel
-    const forearm = add(new THREE.CylinderGeometry(0.075, 0.082, 0.30, 7), jacketMat, s * 0.27, 1.03, 0.19);
+    add(new THREE.SphereGeometry(0.085, 7, 5), black, s * 0.01, -0.18, 0.31, arm);
+    const forearm = add(new THREE.CylinderGeometry(0.075, 0.082, 0.30, 7), jacketMat, -s * 0.05, -0.14, 0.43, arm);
     forearm.rotation.x = 1.42;
     forearm.rotation.z = s * 0.42;
-    // Gold wrist cuff
-    const cuff = add(new THREE.CylinderGeometry(0.082, 0.082, 0.06, 7), gold, s * 0.23, 1.05, 0.28);
+    const cuff = add(new THREE.CylinderGeometry(0.082, 0.082, 0.06, 7), gold, -s * 0.09, -0.12, 0.52, arm);
     cuff.rotation.x = 1.42;
     cuff.rotation.z = s * 0.42;
+    mergeStaticMeshes(arm, { name: s < 0 ? 'TigerArmR' : 'TigerArmL' });
+    armRigs[s > 0 ? 'left' : 'right'] = arm;
   }
 
   // Dynamic fluttering racing scarf swept over right shoulder so back number stays unobstructed
   const scarfRig = new THREE.Group();
-  scarfRig.position.set(0.14, 1.28, -0.35);
+  scarfRig.position.set(0.14, 0.66, -0.09);
   scarfRig.userData.noMerge = true;
-  bodyGroup.add(scarfRig);
+  driverRig.add(scarfRig);
   const scarfMain = add(new THREE.BoxGeometry(0.15, 0.036, 0.42), gold, 0.05, -0.02, -0.20, scarfRig);
   scarfMain.rotation.x = 0.16;
   scarfMain.rotation.y = 0.24;
@@ -280,11 +289,11 @@ function createCarMesh(isNight = false, lv = LIVERIES.player, withLight = true) 
   add(new THREE.TubeGeometry(tailCurve, 12, 0.072, 7, false), tiger, 0, 0, 0, tailRig);
   add(new THREE.SphereGeometry(0.078, 7, 6), black, 0, 0.32, -0.65, tailRig);
 
-  // Dynamic Tiger Racer Head & Open-Face Racing Helmet (looks into corners!)
+  // Dynamic Tiger Racer Head & Open-Face Racing Helmet (child of driverRig, looks into corners!)
   const driverHead = new THREE.Group();
-  driverHead.position.set(0, 1.56, -0.23);
+  driverHead.position.set(0, 0.94, 0.03);
   driverHead.userData.noMerge = true;
-  bodyGroup.add(driverHead);
+  driverRig.add(driverHead);
 
   const headTex = kartTexture('tigerHead', lv);
   const headMat = new THREE.MeshStandardMaterial({ map: headTex, roughness: 0.5, flatShading: true });
@@ -340,6 +349,10 @@ function createCarMesh(isNight = false, lv = LIVERIES.player, withLight = true) 
     spot.scale.set(1.0, 0.95, 0.32);
   }
 
+  // Merge static sub-meshes inside driverRig & driverHead to keep per-kart draw calls tiny
+  mergeStaticMeshes(driverHead, { name: 'TigerHead' });
+  mergeStaticMeshes(driverRig, { name: 'TigerTorso' });
+
   const headMatLamp = new THREE.MeshStandardMaterial({
     color: PALETTE.lampGlow,
     emissive: PALETTE.lampGlow,
@@ -356,19 +369,36 @@ function createCarMesh(isNight = false, lv = LIVERIES.player, withLight = true) 
     bodyGroup.add(headlight);
   }
 
+  // Wheels: outer steering pivot (Y) + inner rolling hub (X) with spoke bars so rolling speed reads clearly
   const frontWheels = [];
+  const wheelRolls = [];
   const wheelGeoF = new THREE.CylinderGeometry(0.3, 0.3, 0.32, 12);
   wheelGeoF.rotateZ(Math.PI / 2);
   const wheelGeoR = new THREE.CylinderGeometry(0.36, 0.36, 0.42, 12);
   wheelGeoR.rotateZ(Math.PI / 2);
   for (const [x, z, front] of [[-0.98, 1.25, true], [0.98, 1.25, true], [-1.02, -1.2, false], [1.02, -1.2, false]]) {
+    const radius = front ? 0.3 : 0.36;
+    const width = front ? 0.32 : 0.42;
     const pivot = new THREE.Group();
-    pivot.position.set(x, front ? 0.3 : 0.36, z);
+    pivot.position.set(x, radius, z);
     pivot.userData.noMerge = true;
     bodyGroup.add(pivot);
-    add(front ? wheelGeoF : wheelGeoR, tire, 0, 0, 0, pivot);
-    add(new THREE.CylinderGeometry(0.14, 0.14, front ? 0.34 : 0.44, 8).rotateZ(Math.PI / 2), gold, 0, 0, 0, pivot);
+
+    const rollHub = new THREE.Group();
+    rollHub.userData.noMerge = true;
+    pivot.add(rollHub);
+
+    add(front ? wheelGeoF : wheelGeoR, tire, 0, 0, 0, rollHub);
+    add(new THREE.CylinderGeometry(radius * 0.48, radius * 0.48, width + 0.02, 8).rotateZ(Math.PI / 2), gold, 0, 0, 0, rollHub);
+    // Crisp cross-spokes across rim face so rolling rotation is unmistakable at every speed
+    const spokeA = add(new THREE.BoxGeometry(width + 0.036, radius * 0.82, 0.045), black, 0, 0, 0, rollHub);
+    spokeA.castShadow = false;
+    const spokeB = add(new THREE.BoxGeometry(width + 0.036, 0.045, radius * 0.82), black, 0, 0, 0, rollHub);
+    spokeB.castShadow = false;
+    mergeStaticMeshes(rollHub, { name: 'WheelHub' });
+
     if (front) frontWheels.push(pivot);
+    wheelRolls.push({ hub: rollHub, radius, isRear: !front });
   }
 
   const brakeMat = new THREE.MeshStandardMaterial({
@@ -378,25 +408,79 @@ function createCarMesh(isNight = false, lv = LIVERIES.player, withLight = true) 
   });
   for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.3, 0.12, 0.06), brakeMat, s * 0.55, 0.55, -1.96);
 
-  const flameMat = new THREE.MeshBasicMaterial({ color: PALETTE.flameOrange, transparent: true, opacity: 0.9 });
-  const flameGeom = new THREE.ConeGeometry(0.16, 1.2, 8);
+  // Dual-layer nitro flames (outer colored cone + crisp white-hot inner core) — strictly hidden when not boosting
+  const flameMat = new THREE.MeshBasicMaterial({ color: PALETTE.flameOrange, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false });
+  const flameCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff8e6, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false });
+  const flameGeom = new THREE.ConeGeometry(0.17, 1.35, 8);
   flameGeom.rotateX(-Math.PI / 2);
-  const flameL = add(flameGeom, flameMat, -0.21, 0.72, -2.3);
-  const flameR = add(flameGeom, flameMat, 0.21, 0.72, -2.3);
-  flameL.visible = flameR.visible = false;
-  flameL.castShadow = flameR.castShadow = false;
+  flameGeom.translate(0, 0, -0.58);
+  const coreGeom = new THREE.ConeGeometry(0.085, 0.88, 6);
+  coreGeom.rotateX(-Math.PI / 2);
+  coreGeom.translate(0, 0, -0.38);
 
-  const sparkMat = new THREE.MeshBasicMaterial({ color: PALETTE.sparkBlue, transparent: true, opacity: 0.85 });
-  const sparkGeom = new THREE.OctahedronGeometry(0.28, 0);
-  const sparkL = add(sparkGeom, sparkMat, -1.05, 0.2, -1.6);
-  const sparkR = add(sparkGeom, sparkMat, 1.05, 0.2, -1.6);
+  const buildFlame = (x) => {
+    const g = new THREE.Group();
+    g.position.set(x, 0.72, -1.92);
+    g.userData.noMerge = true;
+    const outer = new THREE.Mesh(flameGeom, flameMat);
+    const inner = new THREE.Mesh(coreGeom, flameCoreMat);
+    outer.castShadow = inner.castShadow = false;
+    g.add(outer, inner);
+    g.visible = false;
+    bodyGroup.add(g);
+    return g;
+  };
+  const flameL = buildFlame(-0.21);
+  const flameR = buildFlame(0.21);
+
+  const sparkMat = new THREE.MeshBasicMaterial({ color: PALETTE.sparkBlue, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false });
+  const sparkGeom = new THREE.OctahedronGeometry(0.24, 0);
+  const sparkL = add(sparkGeom, sparkMat, -1.04, 0.18, -1.52);
+  const sparkR = add(sparkGeom, sparkMat, 1.04, 0.18, -1.52);
   sparkL.visible = sparkR.visible = false;
   sparkL.castShadow = sparkR.castShadow = false;
 
-  // Bake the static chassis & torso into one mesh per material (wheels, head, wheel, scarf, tail, flames & sparks stay dynamic).
+  // Grounded contact shadow blob (stays flat on road even during jumps & works on Low quality without shadow maps)
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: contactShadowTexture(),
+    transparent: true,
+    opacity: 0.62,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2
+  });
+  const shadowGeo = new THREE.PlaneGeometry(2.65, 4.55);
+  shadowGeo.rotateX(-Math.PI / 2);
+  const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+  shadow.position.set(0, 0.015, 0.05);
+  shadow.renderOrder = 2;
+  shadow.userData.noMerge = true;
+  root.add(shadow);
+
+  // Bake static chassis into one mesh per material (wheels, driverRig, steering wheel, tail, flames & sparks stay dynamic).
   mergeStaticMeshes(bodyGroup, { name: 'Kart' });
 
-  return { root, bodyGroup, frontWheels, steerWheel, driverHead, scarfRig, tailRig, brakeMat, flameL, flameR, flameMat, sparkL, sparkR, sparkMat };
+  return {
+    root,
+    bodyGroup,
+    frontWheels,
+    wheelRolls,
+    steerWheel,
+    driverRig,
+    armRigs,
+    driverHead,
+    scarfRig,
+    tailRig,
+    shadow,
+    shadowMat,
+    brakeMat,
+    flameL,
+    flameR,
+    flameMat,
+    sparkL,
+    sparkR,
+    sparkMat
+  };
 }
 
 /**
@@ -445,6 +529,17 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
 
   /** drift | tier | turbo | nitro | boost | jump | land | hit | bump */
   function emit(type, data) {
+    if (type === 'hit' || type === 'bump') {
+      const strength = type === 'hit' ? Math.min(1, (data?.loss ?? 6) / 14) : 0.45;
+      if (strength >= impactAmp * 0.5) {
+        impactAmp = Math.max(impactAmp, strength);
+        impactTimer = 0.28;
+        const hx = Math.sin(state.heading);
+        const hz = Math.cos(state.heading);
+        const sideDot = (data?.nx ?? 0) * hz - (data?.nz ?? 0) * hx;
+        impactSide = sideDot >= 0 ? 1 : -1;
+      }
+    }
     if (state.events.length < 24) state.events.push({ type, ...data });
   }
   let hitCool = 0;
@@ -469,6 +564,32 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
   const desiredCamTarget = new THREE.Vector3();
   let camInitialized = false;
 
+  // Purely visual animation state (frame-rate independent, decoupled from physics)
+  let wheelAngleF = 0;
+  let wheelAngleR = 0;
+  let prevVisualSpeed = 0;
+  let smoothAccel = 0;
+  let smoothRoll = 0;
+  let smoothPitch = 0;
+  let impactTimer = 0;
+  let impactAmp = 0;
+  let impactSide = 1;
+  let boostBlend = 0;
+  let animClock = 0;
+
+  function syncCamera() {
+    if (!camera) return;
+    const fx = Math.sin(state.heading);
+    const fz = Math.cos(state.heading);
+    camPos.set(state.position.x - fx * 11.2, 4.8, state.position.z - fz * 11.2);
+    camTarget.set(state.position.x + fx * 6.0, 1.4, state.position.z + fz * 6.0);
+    camera.position.copy(camPos);
+    camera.lookAt(camTarget);
+    camera.fov = 60;
+    camera.updateProjectionMatrix();
+    camInitialized = true;
+  }
+
   function spawn(pos, headingRad, initialNitro = 40) {
     state.position.copy(pos);
     state.position.y = 0;
@@ -491,8 +612,23 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
 
     visual.root.position.copy(state.position);
     visual.root.rotation.y = state.heading;
+    visual.bodyGroup.position.set(0, 0, 0);
     visual.bodyGroup.rotation.set(0, 0, 0);
     visual.bodyGroup.scale.set(1, 1, 1);
+    visual.driverRig.rotation.set(0, 0, 0);
+    visual.driverHead.rotation.set(0, 0, 0);
+    visual.armRigs.left.rotation.set(0, 0, 0);
+    visual.armRigs.right.rotation.set(0, 0, 0);
+    visual.shadow.position.set(0, 0.015, 0.05);
+    visual.shadow.scale.set(1, 1, 1);
+    visual.shadowMat.opacity = 0.62;
+    prevVisualSpeed = 0;
+    smoothAccel = 0;
+    smoothRoll = 0;
+    smoothPitch = 0;
+    impactTimer = 0;
+    impactAmp = 0;
+    boostBlend = 0;
     state.wallContact = 0;
     state.wallN = null;
     state.events.length = 0;
@@ -507,17 +643,7 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
     state.fovPunch = 0;
     state.hopT = 0;
     state.manualNitro = false;
-    if (!camera) return;
-
-    const fx = Math.sin(state.heading);
-    const fz = Math.cos(state.heading);
-    camPos.set(state.position.x - fx * 11.2, 4.8, state.position.z - fz * 11.2);
-    camTarget.set(state.position.x + fx * 6.0, 1.4, state.position.z + fz * 6.0);
-    camera.position.copy(camPos);
-    camera.lookAt(camTarget);
-    camera.fov = 60;
-    camera.updateProjectionMatrix();
-    camInitialized = true;
+    syncCamera();
   }
 
   /**
@@ -792,7 +918,12 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
    * Draw the kart (and chase camera) between the last two physics steps. dt = rendered frame time,
    * alpha = 0..1 position between the steps, so motion is smooth at any refresh rate.
    */
-  function present(dt, alpha = 1) {
+  function present(dt, alpha = 1, opts = {}) {
+    const skipCamera = !!opts.skipCamera;
+    const reducedMotion = !!opts.reducedMotion;
+    const safeDt = Math.min(0.05, Math.max(0.001, dt));
+    animClock += safeDt;
+
     // collisions between karts move `position` after step(): always end on the true position
     pose1.x = state.position.x;
     pose1.z = state.position.z;
@@ -800,80 +931,167 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
     const px = pose0.x + (pose1.x - pose0.x) * alpha;
     const py = pose0.y + (pose1.y - pose0.y) * alpha;
     const pz = pose0.z + (pose1.z - pose0.z) * alpha;
-    const ph = pose0.h + (pose1.h - pose0.h) * alpha;
+    const dh = Math.atan2(Math.sin(pose1.h - pose0.h), Math.cos(pose1.h - pose0.h));
+    const ph = pose0.h + dh * alpha;
     const ppitch = pose0.pitch + (pose1.pitch - pose0.pitch) * alpha;
+
     const steerInput = steer;
+    const speedRatio = Math.min(1, Math.abs(state.speed) / BASE_MAX_SPEED);
     const speedNorm = Math.min(1, Math.abs(state.speed) / 8.0);
+    const rawAccel = (state.speed - prevVisualSpeed) / safeDt;
+    prevVisualSpeed = state.speed;
+    smoothAccel += (Math.max(-35, Math.min(40, rawAccel)) - smoothAccel) * (1 - Math.exp(-8 * safeDt));
+
     visual.root.position.set(px, 0.08 + py, pz);
     visual.root.rotation.y = ph;
 
-    // deeper slide angle when you steer into the drift
-    const targetDriftYaw = state.isDrifting ? state.driftDir * (0.36 + 0.12 * Math.max(0, steerInput * state.driftDir)) : 0;
+    // Grounded contact shadow stays planted on road while kart jumps over Rock M or hops into drift
+    if (visual.shadow) {
+      visual.shadow.position.y = 0.015 - py;
+      const airSpread = 1 + Math.min(0.45, py * 0.06);
+      visual.shadow.scale.set(airSpread, 1, airSpread);
+      visual.shadowMat.opacity = Math.max(0.16, 0.62 / (1 + py * 0.24));
+    }
+
+    // Impact chassis shudder (fast, damped, zero dizziness)
+    let impactRoll = 0;
+    let impactPitch = 0;
+    let impactYaw = 0;
+    if (impactTimer > 0) {
+      impactTimer = Math.max(0, impactTimer - safeDt);
+      const t = 0.28 - impactTimer;
+      const decay = Math.exp(-12 * t) * impactAmp * (reducedMotion ? 0.35 : 1.0);
+      const osc = Math.sin(t * 46);
+      impactRoll = osc * decay * 0.085 * impactSide;
+      impactPitch = Math.cos(t * 38) * decay * 0.045;
+      impactYaw = osc * decay * 0.055 * impactSide;
+      if (impactTimer <= 0) impactAmp = 0;
+    }
+
+    // Expressive chassis dynamics: drift yaw escalation, outward corner roll, accel squat & brake nose-dive
+    const tierTension = state.isDrifting ? state.driftTier * 0.025 : 0;
+    const targetDriftYaw = state.isDrifting
+      ? state.driftDir * (0.35 + tierTension + 0.13 * Math.max(0, steerInput * state.driftDir))
+      : 0;
+    const cornerRoll = steerInput * (0.042 + 0.042 * speedRatio) * speedNorm;
     const targetRoll = state.isAirborne
       ? 0
       : state.isDrifting
-      ? state.driftDir * 0.08
-      : steerInput * 0.045 * speedNorm;
-    const targetPitch = state.isAirborne
-      ? ppitch
-      : state.isBoosting
-      ? -0.035
-      : throttle < 0 && state.speed > 2
-      ? 0.04
-      : 0;
+      ? Math.max(-0.105, Math.min(0.105, state.driftDir * (0.075 + state.driftTier * 0.008) + steerInput * 0.02))
+      : Math.max(-0.095, Math.min(0.095, cornerRoll));
 
-    const animBlend = 1 - Math.exp(-10 * dt);
+    let targetPitch = 0;
+    if (state.isAirborne) {
+      targetPitch = ppitch;
+    } else if (state.isBoosting) {
+      targetPitch = -0.052 - Math.max(0, smoothAccel) * 0.0007;
+    } else if (throttle < 0 && state.speed > 1.5) {
+      targetPitch = Math.min(0.062, 0.036 + Math.max(0, -smoothAccel) * 0.0011);
+    } else if (throttle > 0 && smoothAccel > 1.5) {
+      targetPitch = -Math.min(0.048, smoothAccel * 0.0021);
+    }
+
+    const animBlend = 1 - Math.exp(-11 * safeDt);
+    const pitchBlend = 1 - Math.exp(-9 * safeDt);
     state.driftVisualYaw += (targetDriftYaw - state.driftVisualYaw) * animBlend;
-    visual.bodyGroup.rotation.y = state.driftVisualYaw;
-    visual.bodyGroup.rotation.z += (targetRoll - visual.bodyGroup.rotation.z) * animBlend;
-    visual.bodyGroup.rotation.x += (targetPitch - visual.bodyGroup.rotation.x) * animBlend;
+    smoothRoll += (targetRoll - smoothRoll) * animBlend;
+    smoothPitch += (targetPitch - smoothPitch) * pitchBlend;
+    const rollOut = smoothRoll + impactRoll;
+    const pitchOut = smoothPitch + impactPitch;
+    visual.bodyGroup.rotation.y = state.driftVisualYaw + impactYaw;
+    visual.bodyGroup.rotation.z = rollOut;
+    visual.bodyGroup.rotation.x = pitchOut;
 
-    // Subtle suspension squash on landing
+    // Suspension squash on landing + subtle roll clearance so tires never clip into the road
+    let bodyY = Math.abs(rollOut) * 0.13 + Math.abs(pitchOut) * 0.08;
     if (state.landingSquashTimer > 0) {
       const k = Math.sin((state.landingSquashTimer / 0.28) * Math.PI);
-      visual.bodyGroup.scale.set(1 + k * 0.06, 1 - k * 0.14, 1 + k * 0.04);
+      visual.bodyGroup.scale.set(1 + k * 0.055, 1 - k * 0.13, 1 + k * 0.04);
+      bodyY -= k * 0.05;
     } else {
       visual.bodyGroup.scale.set(1, 1, 1);
     }
+    visual.bodyGroup.position.y = Math.max(0, bodyY);
 
-    state.steerVisual += ((state.isAirborne ? 0 : steerInput) * 0.42 - state.steerVisual) * animBlend;
+    // Front wheel steering & speed-synced 4-wheel rolling rotation
+    const targetSteer = state.isAirborne ? 0 : steerInput * 0.44;
+    state.steerVisual += (targetSteer - state.steerVisual) * (1 - Math.exp(-14 * safeDt));
     for (const w of visual.frontWheels) {
       w.rotation.y = state.steerVisual;
     }
+    const ds = state.speed * safeDt;
+    const rearSpinMul = state.isDrifting || state.isBoosting ? 1.18 : 1.0;
+    wheelAngleF = (wheelAngleF + ds / 0.3) % (Math.PI * 2);
+    wheelAngleR = (wheelAngleR + (ds * rearSpinMul) / 0.36) % (Math.PI * 2);
+    for (const w of visual.wheelRolls) {
+      w.hub.rotation.x = w.isRear ? wheelAngleR : wheelAngleF;
+    }
 
-    // Dynamic Tiger Racer animations: steering wheel turns, head looks into corners, scarf flutters, tail sways
-    const animNow = performance.now() * 0.001;
-    const speedRatioAnim = Math.min(1, Math.abs(state.speed) / BASE_MAX_SPEED);
+    // Articulated Tiger Racer animations: torso lean, arms tracking wheel, head looking into corners, scarf & tail
     if (visual.steerWheel) {
-      visual.steerWheel.rotation.z = state.steerVisual * 1.35;
+      visual.steerWheel.rotation.z = state.steerVisual * 1.38;
+    }
+    if (visual.driverRig) {
+      // Lean upper body subtly into corners / counter-brace on drift + tuck forward during nitro / pitch on braking
+      const targetBodyRoll = state.isDrifting
+        ? -state.driftDir * (0.11 + state.driftTier * 0.015) - state.steerVisual * 0.08
+        : -state.steerVisual * (0.16 * speedNorm);
+      const targetBodyPitch = state.isBoosting
+        ? 0.12
+        : throttle < 0 && state.speed > 2
+        ? 0.09
+        : smoothAccel > 8
+        ? -0.06
+        : 0.02 * speedRatio;
+      const targetBodyYaw = state.steerVisual * 0.16 + state.driftVisualYaw * 0.14;
+      const driverBlend = 1 - Math.exp(-9.5 * safeDt);
+      visual.driverRig.rotation.z += (targetBodyRoll - impactRoll * 0.9 - visual.driverRig.rotation.z) * driverBlend;
+      visual.driverRig.rotation.x += (targetBodyPitch + impactPitch * 1.4 - visual.driverRig.rotation.x) * driverBlend;
+      visual.driverRig.rotation.y += (targetBodyYaw - visual.driverRig.rotation.y) * driverBlend;
+    }
+    if (visual.armRigs) {
+      // Arms follow steering wheel rotation cleanly so gloved paws stay visually anchored on the rim
+      const armTwist = state.steerVisual * 0.24;
+      visual.armRigs.left.rotation.x = -armTwist;
+      visual.armRigs.left.rotation.z = armTwist * 0.35;
+      visual.armRigs.right.rotation.x = armTwist;
+      visual.armRigs.right.rotation.z = armTwist * 0.35;
     }
     if (visual.driverHead) {
-      const targetHeadYaw = state.steerVisual * 0.55 + state.driftVisualYaw * 0.35;
-      const targetHeadRoll = -state.steerVisual * 0.16 - state.driftVisualYaw * 0.14;
+      const targetHeadYaw = state.steerVisual * 0.56 + state.driftVisualYaw * 0.38;
+      const targetHeadRoll = -state.steerVisual * 0.14 - state.driftVisualYaw * 0.14;
+      const targetHeadPitch = state.isBoosting ? -0.06 : throttle < 0 && state.speed > 2 ? 0.07 : 0;
       visual.driverHead.rotation.y += (targetHeadYaw - visual.driverHead.rotation.y) * animBlend;
       visual.driverHead.rotation.z += (targetHeadRoll - visual.driverHead.rotation.z) * animBlend;
+      visual.driverHead.rotation.x += (targetHeadPitch - visual.driverHead.rotation.x) * animBlend;
     }
     if (visual.scarfRig) {
-      const flutter = Math.sin(animNow * (8 + speedRatioAnim * 18)) * (0.05 + speedRatioAnim * 0.16 + (state.isBoosting ? 0.12 : 0));
-      visual.scarfRig.rotation.x = -speedRatioAnim * 0.25 - (state.isBoosting ? 0.18 : 0) + flutter * 0.6;
-      visual.scarfRig.rotation.y = -state.steerVisual * 0.45 - state.driftVisualYaw * 0.5 + flutter;
+      const flutter = Math.sin(animClock * (8 + speedRatio * 18)) * (0.05 + speedRatio * 0.16 + (state.isBoosting ? 0.12 : 0));
+      visual.scarfRig.rotation.x = -speedRatio * 0.28 - (state.isBoosting ? 0.20 : 0) + flutter * 0.55;
+      visual.scarfRig.rotation.y = -state.steerVisual * 0.48 - state.driftVisualYaw * 0.52 + flutter;
     }
     if (visual.tailRig) {
-      const wag = Math.sin(animNow * (4.5 + speedRatioAnim * 6)) * (0.12 + (state.isDrifting ? 0.18 : 0));
-      visual.tailRig.rotation.y = -state.steerVisual * 0.55 - state.driftVisualYaw * 0.75 + wag;
-      visual.tailRig.rotation.x = -speedRatioAnim * 0.12;
+      const wag = Math.sin(animClock * (4.5 + speedRatio * 6.5)) * (0.12 + (state.isDrifting ? 0.20 : 0));
+      visual.tailRig.rotation.y = -state.steerVisual * 0.58 - state.driftVisualYaw * 0.78 + wag;
+      visual.tailRig.rotation.x = -speedRatio * 0.14 - (state.isBoosting ? 0.12 : 0);
     }
 
     const braking = throttle < 0 && state.speed > 1.0;
     visual.brakeMat.emissive.setHex(braking ? PALETTE.brakeGlow : PALETTE.brakeIdle);
 
-    visual.flameL.visible = state.isBoosting;
-    visual.flameR.visible = state.isBoosting;
-    if (state.isBoosting) {
-      const flicker = 0.85 + Math.random() * 0.45;
-      visual.flameL.scale.set(1, 1, flicker);
-      visual.flameR.scale.set(1, 1, flicker);
+    // Smoothly ramped dual-layer nitro exhaust flames — strictly invisible when normal driving
+    boostBlend += ((state.isBoosting ? 1 : 0) - boostBlend) * (1 - Math.exp(-(state.isBoosting ? 18 : 26) * safeDt));
+    const showFlames = state.isBoosting || boostBlend > 0.06;
+    visual.flameL.visible = showFlames;
+    visual.flameR.visible = showFlames;
+    if (showFlames) {
+      const pulse = 0.86 + 0.28 * Math.sin(animClock * 42) + 0.14 * Math.sin(animClock * 71);
+      const lenScale = boostBlend * (state.manualNitro ? 1.28 : 0.96) * pulse;
+      const radScale = 0.72 + boostBlend * 0.42;
+      visual.flameL.scale.set(radScale, radScale, lenScale);
+      visual.flameR.scale.set(radScale, radScale, lenScale);
       visual.flameMat.color.setHex(state.manualNitro ? PALETTE.flameOrange : PALETTE.sparkBlue);
+      visual.flameMat.opacity = Math.min(0.92, boostBlend * 0.92);
     }
 
     const showSparks = state.isDrifting;
@@ -882,26 +1100,31 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
     if (showSparks) {
       const tierColors = [PALETTE.sparkIdle, PALETTE.sparkBlue, PALETTE.sparkOrange, PALETTE.sparkPink];
       visual.sparkMat.color.setHex(tierColors[state.driftTier]);
-      const sc = 0.65 + state.driftTier * 0.35 + Math.random() * 0.25;
-      visual.sparkL.scale.setScalar(sc);
-      visual.sparkR.scale.setScalar(sc);
-      visual.sparkL.rotation.y += dt * 14;
-      visual.sparkR.rotation.y -= dt * 14;
+      const baseSc = 0.55 + state.driftTier * 0.34;
+      const pulse = 0.85 + 0.3 * Math.abs(Math.sin(animClock * 32));
+      // Emphasize outer tire sparks in the drift direction for unmistakable drift energy
+      const leftBoost = state.driftDir < 0 ? 1.2 : 0.78;
+      const rightBoost = state.driftDir > 0 ? 1.2 : 0.78;
+      visual.sparkL.scale.setScalar(baseSc * pulse * leftBoost);
+      visual.sparkR.scale.setScalar(baseSc * pulse * rightBoost);
+      visual.sparkL.rotation.y += safeDt * (12 + state.driftTier * 4);
+      visual.sparkR.rotation.y -= safeDt * (12 + state.driftTier * 4);
     }
 
-    if (camera) updateChaseCamera(dt, px, py, pz, ph);
+    if (camera && !skipCamera) updateChaseCamera(safeDt, px, py, pz, ph, reducedMotion);
   }
 
-  function updateChaseCamera(dt, px, py, pz, heading) {
+  function updateChaseCamera(dt, px, py, pz, heading, reducedMotion = false) {
     const fx = Math.sin(heading);
     const fz = Math.cos(heading);
     const rx = fz;
     const rz = -fx;
 
     const speedRatio = Math.min(1, Math.abs(state.speed) / BASE_MAX_SPEED);
-    const followDist = 10.6 + speedRatio * 1.4 + (state.isBoosting ? 1.1 : 0);
-    const followHeight = 4.6 + speedRatio * 0.45 + py * 0.82;
-    const driftSideOffset = state.driftVisualYaw * 2.4;
+    const boostPull = state.isBoosting ? (reducedMotion ? 0.35 : 1.25) : 0;
+    const followDist = 10.6 + speedRatio * 1.35 + boostPull;
+    const followHeight = 4.6 + speedRatio * 0.42 + py * 0.82;
+    const driftSideOffset = state.driftVisualYaw * (reducedMotion ? 1.0 : 2.3);
 
     desiredCamPos.set(
       px - fx * followDist + rx * driftSideOffset,
@@ -929,19 +1152,23 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
     }
 
     camera.position.copy(camPos);
-    // shake: wall hits, bumps, turbo kicks (decays fast)
+    // Brief damped shake on wall hits, bumps, turbo kicks (clamped under Reduced Motion)
     if (state.shake > 0.002) {
-      const a = state.shake * state.shake * 0.55;
+      const shakeScale = reducedMotion ? 0.15 : 1.0;
+      const a = state.shake * state.shake * 0.52 * shakeScale;
       camera.position.x += (Math.random() - 0.5) * a;
-      camera.position.y += (Math.random() - 0.5) * a * 0.7;
+      camera.position.y += (Math.random() - 0.5) * a * 0.65;
       camera.position.z += (Math.random() - 0.5) * a;
     }
-    state.shake *= Math.exp(-6 * dt);
+    state.shake *= Math.exp(-7.5 * dt);
     camera.lookAt(camTarget);
 
-    state.fovPunch *= Math.exp(-3.2 * dt);
-    const targetFov = 60 + speedRatio * 5 + (state.isBoosting ? 10 : 0) + (state.isAirborne ? 4 : 0) + state.fovPunch;
-    if (Math.abs(camera.fov - targetFov) > 0.05) {
+    state.fovPunch *= Math.exp(-3.8 * dt);
+    const fovDelta = reducedMotion
+      ? Math.min(2.0, speedRatio * 1.2 + (state.isBoosting ? 1.2 : 0))
+      : speedRatio * 4.5 + (state.isBoosting ? (state.manualNitro ? 9.5 : 6.5) : 0) + (state.isAirborne ? 3.5 : 0) + state.fovPunch;
+    const targetFov = 60 + fovDelta;
+    if (Math.abs(camera.fov - targetFov) > 0.04) {
       camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-6.5 * dt));
       camera.updateProjectionMatrix();
     }
@@ -951,6 +1178,7 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
     state,
     visual,
     spawn,
+    syncCamera,
     emit,
     step,
     present

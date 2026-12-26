@@ -12,6 +12,11 @@ const TIER_COLORS = [PALETTE.sparkIdle, PALETTE.sparkBlue, PALETTE.sparkOrange, 
 const TIER_CSS = ['', '#38bdf8', '#fb923c', '#ff6bd5'];
 const WALL_SPARK = new THREE.Color(0xffd36b);
 const GOLD = new THREE.Color(0xf1b82d);
+const NITRO_CORE = new THREE.Color(0xfff1c1);
+const GRASS_TUFT = new THREE.Color(0x5fa242);
+const DIRT_TUFT = new THREE.Color(0x7d6546);
+const SMOKE_COOL = new THREE.Color(0xd9d6cf);
+const SMOKE_WARM = new THREE.Color(0xead9be);
 
 function pointMaterial(additive, soft) {
   return new THREE.ShaderMaterial({
@@ -174,19 +179,29 @@ function buzz(ms) {
   }
 }
 
-export function createKartFx(scene, { lowEnd = false, overlay = null } = {}) {
-  const sparks = createPool(scene, lowEnd ? 160 : 320, true, false);
-  const smoke = createPool(scene, lowEnd ? 50 : 110, false, true);
+export function createKartFx(scene, { lowEnd = false, particleScale = 1.0, overlay = null } = {}) {
+  const sparks = createPool(scene, lowEnd ? 160 : 340, true, false);
+  const smoke = createPool(scene, lowEnd ? 64 : 130, false, true);
   const skids = createSkids(scene, lowEnd ? 400 : 700);
-  const smokeCol = new THREE.Color(0xd9d6cf);
   const elLines = overlay?.querySelector('.fx-speedlines');
   const elFlash = overlay?.querySelector('.fx-flash');
-  let sparkAcc = 0, smokeAcc = 0, flash = 0, flashCol = '', linesA = 0;
+  let pScale = Math.max(0.35, Math.min(1.0, particleScale));
+  let sparkAcc = 0, smokeAcc = 0, grassAcc = 0, nitroAcc = 0, flash = 0, flashCol = '', linesA = 0;
 
+  function setQuality(q) {
+    if (q && typeof q.particleScale === 'number') {
+      pScale = Math.max(0.35, Math.min(1.0, q.particleScale));
+    }
+  }
+
+  const wp = { x: 0, z: 0, fx: 0, fz: 0, sx: 0, sz: 0 };
   function wheelPos(s, side, back = 1.25) {
     const fx = Math.sin(s.heading), fz = Math.cos(s.heading);
     const sx = fz, sz = -fx; // sideways, + = kart's left (same sign as driftDir)
-    return { x: s.position.x - fx * back + sx * side * 0.95, z: s.position.z - fz * back + sz * side * 0.95, fx, fz, sx, sz };
+    wp.x = s.position.x - fx * back + sx * side * 0.95;
+    wp.z = s.position.z - fz * back + sz * side * 0.95;
+    wp.fx = fx; wp.fz = fz; wp.sx = sx; wp.sz = sz;
+    return wp;
   }
 
   function burst(x, y, z, n, color, speed = 7, up = 3, life = 0.45, size = 0.5) {
@@ -202,36 +217,79 @@ export function createKartFx(scene, { lowEnd = false, overlay = null } = {}) {
     flashCol = css;
   }
 
-  /** Per frame, after the kart physics. `active`: race running and not paused. */
-  function update(dt, s, renderer) {
+  /** Per frame, after the kart physics. */
+  function update(dt, s, renderer, { reducedMotion = false } = {}) {
     const h = renderer?.domElement?.clientHeight || 720;
     sparks.mat.uniforms.uScale.value = h * 0.9;
     smoke.mat.uniforms.uScale.value = h * 0.9;
     const speed = Math.abs(s.speed);
     const onGround = !s.isAirborne;
+    const onGrass = s.surface === 'grass' || s.surface === 'offtrack';
 
-    // --- drift: sparks from both rear wheels, smoke, skid marks
+    // --- drift: tiered sparks from outer/inner rear wheels + balanced tire smoke
     if (s.isDrifting && onGround) {
       const col = TIER_COLORS[s.driftTier];
-      const rate = s.driftTier ? 70 + s.driftTier * 45 : 26;
-      sparkAcc += dt * rate;
+      const baseRate = s.driftTier ? 58 + s.driftTier * 42 : 24;
+      sparkAcc += dt * baseRate * pScale;
       while (sparkAcc >= 1) {
         sparkAcc -= 1;
-        // sparks fly from the outer wheel mostly
-        const side = Math.random() < 0.7 ? -s.driftDir : s.driftDir;
+        // sparks predominantly shower from the loaded outer wheel
+        const side = Math.random() < 0.74 ? -s.driftDir : s.driftDir;
         const w = wheelPos(s, side);
-        const out = side * (2 + Math.random() * 3);
-        sparks.emit(w.x, 0.3, w.z, -w.fx * (3 + Math.random() * 4) + w.sx * out, 1.5 + Math.random() * 3.5, -w.fz * (3 + Math.random() * 4) + w.sz * out, 0.22 + Math.random() * 0.25 + s.driftTier * 0.05, col, 0.34 + s.driftTier * 0.1, 0.08, 1.5, 16);
+        const out = side * (2.2 + s.driftTier * 0.65 + Math.random() * 2.8);
+        const sz = Math.min(0.62, 0.30 + s.driftTier * 0.095);
+        sparks.emit(
+          w.x, 0.28, w.z,
+          -w.fx * (3.2 + s.driftTier * 0.8 + Math.random() * 3.5) + w.sx * out,
+          1.4 + s.driftTier * 0.35 + Math.random() * 2.8,
+          -w.fz * (3.2 + s.driftTier * 0.8 + Math.random() * 3.5) + w.sz * out,
+          0.20 + Math.random() * 0.22 + s.driftTier * 0.045,
+          col, sz, 0.07, 1.6, 16
+        );
       }
-      smokeAcc += dt * (lowEnd ? 10 : 20);
+      const smokeRate = (lowEnd ? 9 : 18) * (0.85 + s.driftTier * 0.18) * pScale;
+      smokeAcc += dt * smokeRate;
+      const sCol = s.driftTier >= 2 ? SMOKE_WARM : SMOKE_COOL;
       while (smokeAcc >= 1) {
         smokeAcc -= 1;
-        const w = wheelPos(s, Math.random() < 0.5 ? -1 : 1, 1.4);
-        smoke.emit(w.x, 0.4, w.z, -w.fx * 2 + (Math.random() - 0.5) * 2, 0.8 + Math.random(), -w.fz * 2 + (Math.random() - 0.5) * 2, 0.9 + Math.random() * 0.5, smokeCol, 1.1, 3.6 + Math.random() * 1.5, 1.2, -0.4);
+        const side = Math.random() < 0.65 ? -s.driftDir : s.driftDir;
+        const w = wheelPos(s, side, 1.38);
+        smoke.emit(
+          w.x, 0.36, w.z,
+          -w.fx * 2.1 + (Math.random() - 0.5) * 1.8,
+          0.75 + Math.random() * 0.85,
+          -w.fz * 2.1 + (Math.random() - 0.5) * 1.8,
+          0.72 + Math.random() * 0.38,
+          sCol, 0.95, 2.9 + Math.random() * 1.2, 1.35, -0.35
+        );
+      }
+    } else {
+      sparkAcc = Math.min(sparkAcc, 0.5);
+      smokeAcc = Math.min(smokeAcc, 0.5);
+    }
+
+    // --- grass / off-track kickup: clearly distinct olive-green & earth tufts from rear tires
+    if (onGrass && onGround && speed > 4.5) {
+      const grassRate = (12 + Math.min(18, speed * 0.9)) * pScale;
+      grassAcc += dt * grassRate;
+      while (grassAcc >= 1) {
+        grassAcc -= 1;
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const w = wheelPos(s, side, 1.32);
+        const col = Math.random() < 0.68 ? GRASS_TUFT : DIRT_TUFT;
+        smoke.emit(
+          w.x + (Math.random() - 0.5) * 0.35, 0.28, w.z + (Math.random() - 0.5) * 0.35,
+          -w.fx * (2.5 + Math.random() * 2.5) + w.sx * side * (1.2 + Math.random() * 1.6),
+          1.8 + Math.random() * 2.1,
+          -w.fz * (2.5 + Math.random() * 2.5) + w.sz * side * (1.2 + Math.random() * 1.6),
+          0.42 + Math.random() * 0.25,
+          col, 0.62, 1.35, 1.8, 7.5
+        );
       }
     }
-    // --- skid marks: drifting, hard braking, or sliding
-    const sliding = onGround && speed > 6 && (s.isDrifting || (s.braking && speed > 14) || s.wallContact > 0.2);
+
+    // --- skid marks: drifting, hard braking, or wall sliding (only on paved road, not grass)
+    const sliding = onGround && !onGrass && speed > 6 && (s.isDrifting || (s.braking && speed > 14) || s.wallContact > 0.2);
     for (const side of [-1, 1]) {
       if (sliding) {
         const w = wheelPos(s, side, 1.15);
@@ -239,41 +297,72 @@ export function createKartFx(scene, { lowEnd = false, overlay = null } = {}) {
       } else skids.lift(side < 0 ? 0 : 1);
     }
 
-    // --- nitro / boost flames trail
-    if (s.isBoosting && onGround) {
-      const w = wheelPos(s, 0, 2.2);
+    // --- nitro / boost twin-pipe exhaust trail (strictly off during normal driving)
+    if (s.isBoosting) {
+      nitroAcc += dt * (lowEnd ? 34 : 68) * pScale;
       const col = s.manualNitro ? GOLD : TIER_COLORS[1];
-      for (let k = 0; k < (lowEnd ? 1 : 2); k++) sparks.emit(w.x + (Math.random() - 0.5) * 0.5, 0.7, w.z + (Math.random() - 0.5) * 0.5, -w.fx * 6 + (Math.random() - 0.5) * 2, Math.random(), -w.fz * 6 + (Math.random() - 0.5) * 2, 0.18 + Math.random() * 0.12, col, 0.8, 0.2, 1, 0);
+      while (nitroAcc >= 1) {
+        nitroAcc -= 1;
+        const pipeSide = Math.random() < 0.5 ? -0.22 : 0.22;
+        const w = wheelPos(s, pipeSide, 2.05);
+        const c = Math.random() < 0.28 ? NITRO_CORE : col;
+        sparks.emit(
+          w.x + (Math.random() - 0.5) * 0.16,
+          0.72 + s.jumpY + (Math.random() - 0.5) * 0.12,
+          w.z + (Math.random() - 0.5) * 0.16,
+          -w.fx * (7.5 + Math.random() * 4.0) + (Math.random() - 0.5) * 1.4,
+          0.35 + (Math.random() - 0.5) * 0.8,
+          -w.fz * (7.5 + Math.random() * 4.0) + (Math.random() - 0.5) * 1.4,
+          0.14 + Math.random() * 0.11,
+          c, s.manualNitro ? 0.68 : 0.56, 0.12, 1.4, 0
+        );
+      }
+    } else {
+      nitroAcc = 0;
     }
+
     // --- wall: continuous scrape sparks
     if (s.wallContact > 0 && speed > 5 && s.wallN) {
       const n = s.wallN;
       const x = s.position.x - n.nx * 1.35, z = s.position.z - n.nz * 1.35;
       const k = Math.min(1, speed / 25);
-      for (let i = 0; i < Math.ceil(4 * k); i++) sparks.emit(x, 0.5, z, n.nx * (2 + Math.random() * 3) - s.velocity.x * 0.3, 1 + Math.random() * 3, n.nz * (2 + Math.random() * 3) - s.velocity.z * 0.3, 0.2 + Math.random() * 0.2, WALL_SPARK, 0.35, 0.08, 2, 14);
+      const count = Math.max(1, Math.round(3.5 * k * pScale));
+      for (let i = 0; i < count; i++) {
+        sparks.emit(
+          x, 0.5, z,
+          n.nx * (2.2 + Math.random() * 3.2) - s.velocity.x * 0.28,
+          1.2 + Math.random() * 3.0,
+          n.nz * (2.2 + Math.random() * 3.2) - s.velocity.z * 0.28,
+          0.18 + Math.random() * 0.18,
+          WALL_SPARK, 0.34, 0.08, 2.0, 14
+        );
+      }
     }
 
     sparks.update(dt);
     smoke.update(dt);
 
-    // --- screen overlay: speed lines when boosting or flat out, a flash on turbo / tier
-    const fast = Math.max(0, (speed - 27) / 10);
-    const targetLines = s.isBoosting ? 0.55 + Math.min(0.35, fast * 0.4) : Math.min(0.2, fast * 0.5);
-    linesA += (targetLines - linesA) * (1 - Math.exp(-8 * dt));
+    // --- screen overlay: speed lines strictly tied to boost/overspeed (never lingers during normal cruising)
+    const overspeed = Math.max(0, (speed - 31.5) / 8.0);
+    let targetLines = s.isBoosting ? (s.manualNitro ? 0.62 : 0.44) + Math.min(0.22, overspeed * 0.25) : Math.min(0.15, overspeed * 0.25);
+    if (reducedMotion) targetLines = Math.min(0.10, targetLines * 0.2);
+    const linesRate = s.isBoosting ? 10 : 7.5;
+    linesA += (targetLines - linesA) * (1 - Math.exp(-linesRate * dt));
     if (elLines) {
-      const showL = linesA >= 0.01;
+      const showL = linesA >= 0.012;
       elLines.classList.toggle('on', showL);
       if (showL) elLines.style.opacity = linesA.toFixed(3);
     }
     if (elFlash) {
-      const showF = flash > 0.005;
+      const effFlash = reducedMotion ? flash * 0.25 : flash;
+      const showF = effFlash > 0.008;
       elFlash.classList.toggle('on', showF);
       if (showF) {
-        elFlash.style.opacity = flash.toFixed(3);
+        elFlash.style.opacity = Math.min(0.32, effFlash).toFixed(3);
         elFlash.style.setProperty('--flash', flashCol);
       }
     }
-    flash *= Math.exp(-7 * dt);
+    flash *= Math.exp(-8 * dt);
   }
 
   /** One-shot kart events (car.js `state.events`). */
@@ -299,12 +388,14 @@ export function createKartFx(scene, { lowEnd = false, overlay = null } = {}) {
         break;
       case 'hit':
         if (ev.loss > 3) {
-          burst(s.position.x - ev.nx * 1.4, 0.6, s.position.z - ev.nz * 1.4, Math.min(40, 8 + ev.loss * 2), WALL_SPARK, 6, 4, 0.35, 0.45);
+          burst(s.position.x - ev.nx * 1.4, 0.6, s.position.z - ev.nz * 1.4, Math.min(34, Math.round((8 + ev.loss * 1.8) * pScale)), WALL_SPARK, 6, 4, 0.35, 0.42);
+          setFlash(Math.min(0.22, ev.loss * 0.018), '#e4572e');
           buzz(Math.min(70, 20 + ev.loss * 3));
         }
         break;
       case 'bump':
-        burst(s.position.x, 0.7, s.position.z, 14, GOLD, 5, 3, 0.3, 0.4);
+        burst(s.position.x, 0.7, s.position.z, Math.max(6, Math.round(14 * pScale)), GOLD, 5, 3, 0.3, 0.38);
+        setFlash(0.14, '#f1b82d');
         buzz(35);
         break;
     }
@@ -314,11 +405,12 @@ export function createKartFx(scene, { lowEnd = false, overlay = null } = {}) {
     sparks.clear();
     smoke.clear();
     skids.clear();
+    sparkAcc = smokeAcc = grassAcc = nitroAcc = 0;
     flash = 0;
     linesA = 0;
     if (elLines) { elLines.classList.remove('on'); elLines.style.opacity = '0'; }
     if (elFlash) { elFlash.classList.remove('on'); elFlash.style.opacity = '0'; }
   }
 
-  return { update, event, reset };
+  return { update, event, reset, setQuality };
 }

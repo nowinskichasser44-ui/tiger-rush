@@ -14,7 +14,10 @@ import { canvasTex,
   endzoneWordTexture,
   hotelSignTexture,
   lampPoolTexture,
-  runningTrackTexture
+  runningTrackTexture,
+  waterRippleTexture,
+  waterfallTexture,
+  applyWindSway
 } from './style.js';
 import { HALF_ROAD_WIDTH, CURB_W } from './track.js';
 
@@ -99,7 +102,13 @@ export function buildTrees(points, seed = 11, redbudShare = 0.18, autumn = false
   for (const k of kinds) {
     const sub = items.filter((it) => it.kind === k);
     const color = k === 'redbud' ? PALETTE.redbud : leafColors[k];
-    const crowns = instanced(crownGeo, solid(color, { roughness: 0.9, flatShading: true }), sub, (d, it) => {
+    const crownMat = mat(`treeCrownWind:${color.toString(16)}`, () =>
+      applyWindSway(
+        new THREE.MeshStandardMaterial({ color, roughness: 0.9, flatShading: true }),
+        { sway: 0.22, freq: 1.75, maxDist: 92, minDist: 42, mode: 'crown' }
+      )
+    );
+    const crowns = instanced(crownGeo, crownMat, sub, (d, it) => {
       const sc = it.s * (k === 'redbud' ? 0.8 : 1);
       d.position.set(it.x, 3.2 * it.s + 1.6 * sc, it.z);
       d.rotation.set(0, it.rot, 0);
@@ -1940,16 +1949,19 @@ export function buildLowryMallSculptures(track) {
   const stoneCap = solid(0xd8c5a0, { roughness: 0.78 });
   const bronze = solid(0x3a2b22, { roughness: 0.42, metalness: 0.55 });
   const plaque = solid(0x23262b, { roughness: 0.45, metalness: 0.4 });
-  const water = mat('lowryFountainWater', () =>
-    new THREE.MeshStandardMaterial({
+  const water = mat('lowryFountainWater', () => {
+    const wfTex = waterfallTexture();
+    wfTex.repeat.set(1.2, 1.8);
+    return new THREE.MeshStandardMaterial({
+      map: wfTex,
       color: 0xd9eef7,
       emissive: 0x89c4dc,
-      emissiveIntensity: 0.22,
-      roughness: 0.2,
+      emissiveIntensity: 0.24,
+      roughness: 0.18,
       transparent: true,
-      opacity: 0.82
-    })
-  );
+      opacity: 0.84
+    });
+  });
   const headerMat = mat('lowryMallMonolithSign', () => {
     const map = canvasTex(512, 96, (ctx, w, h) => {
       ctx.fillStyle = '#d4c09a';
@@ -2065,25 +2077,31 @@ export function buildTigerPlazaFountain(track) {
 
   const stone = solid(0xe5d9be, { roughness: 0.75 });
   const brick = solid(0xa24d38, { roughness: 0.86 });
-  const poolWater = mat('tigerPlazaWater', () =>
-    new THREE.MeshStandardMaterial({
-      color: 0x1694d8,
+  const poolWater = mat('tigerPlazaWater', () => {
+    const ripTex = waterRippleTexture();
+    ripTex.repeat.set(0.35, 0.35);
+    return new THREE.MeshStandardMaterial({
+      map: ripTex,
+      color: 0x32ace8,
       emissive: 0x0e5e94,
-      emissiveIntensity: 0.34,
+      emissiveIntensity: 0.32,
       roughness: 0.14,
       metalness: 0.1
-    })
-  );
-  const waterfallMat = mat('tigerPlazaWaterfall', () =>
-    new THREE.MeshStandardMaterial({
-      color: 0xdff5ff,
+    });
+  });
+  const waterfallMat = mat('tigerPlazaWaterfall', () => {
+    const wfTex = waterfallTexture();
+    wfTex.repeat.set(2.4, 1.0);
+    return new THREE.MeshStandardMaterial({
+      map: wfTex,
+      color: 0xe6f8ff,
       emissive: 0x8ad2f5,
-      emissiveIntensity: 0.32,
-      roughness: 0.18,
+      emissiveIntensity: 0.34,
+      roughness: 0.16,
       transparent: true,
-      opacity: 0.72
-    })
-  );
+      opacity: 0.78
+    });
+  });
   const plaqueMat = mat('oldMissouriPlaque', () => {
     const map = canvasTex(512, 192, (ctx, w, h) => {
       ctx.fillStyle = '#cfc4ab';
