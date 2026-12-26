@@ -36,7 +36,15 @@ import {
   buildMemorialStadium,
   buildSkybridge,
   buildCourthouseAccents,
-  buildHotelNeonSign
+  buildHotelNeonSign,
+  buildTigerBusPavilion,
+  buildStankowskiField,
+  buildQuadNorthPlanter,
+  buildLowryMallSculptures,
+  buildTigerPlazaFountain,
+  buildStadiumChampionsComplex,
+  buildSwallowTower,
+  buildTwinSpireFacade
 } from './props.js';
 import { createBuildingBuckets, addBuilding, hash01 } from './buildings.js';
 import { createArchitecture, massingFor } from './architecture.js';
@@ -55,7 +63,11 @@ const SKIP_RAW_EXTRUDE = new Set([
   'Memorial Union Tower',
   'Faurot Field at Memorial Stadium',
   'CH-HSMB Skybridge',
-  'Brewer Field House'
+  'Brewer Field House',
+  'Stankowski Fieldhouse',
+  'Mathematical Sciences Building',
+  'Strickland Hall',
+  'Hulston Hall'
 ]);
 const LAWN_CLASSES = new Set(['park', 'grass', 'garden', 'recreation_ground', 'playground']);
 const STRIPED_LAWNS = new Set(['Francis Quadrangle', 'Peace Park']);
@@ -247,6 +259,34 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
     }
   }
 
+  // Lush manicured lawn covering the opened Mel Carnahan Quad / Tiger Plaza vista (west of 9th St)
+  // Placed at y = 0.050 (above background road ribbons) + twin oval tan pedestrian walkways (matching aerial A5!)
+  if (bbox.minX <= 196 && bbox.maxX >= 68 && bbox.minY <= 442 && bbox.maxY >= 248) {
+    const carnahanRing = [[[68, 248], [198, 248], [198, 442], [68, 442], [68, 248]]];
+    const shape = ringsToShape(carnahanRing);
+    if (shape) {
+      const geo = new THREE.ShapeGeometry(shape);
+      geo.rotateX(-Math.PI / 2);
+      geo.translate(0, 0.05, 0);
+      stripedLawnGeos.push(geo.index ? geo.toNonIndexed() : geo);
+      grassPolygons.push({ bbox: computeBBox(carnahanRing[0]), rings: carnahanRing, name: 'Mel Carnahan Quadrangle' });
+    }
+    // Signature twin oval campus walkways framing the tree-free central grass mall (A5 aerial reference!)
+    const walkMat = solid(PALETTE.footpath, { roughness: 0.96 });
+    for (const [ox, oz, rx, rz] of [
+      [142, -310, 23, 30],
+      [131, -378, 23, 32]
+    ]) {
+      const ovalRing = new THREE.RingGeometry(1 - 0.11, 1, 36);
+      ovalRing.rotateX(-Math.PI / 2);
+      ovalRing.scale(rx, 1, rz);
+      const ovalMesh = new THREE.Mesh(ovalRing, walkMat);
+      ovalMesh.position.set(ox, 0.062, oz);
+      ovalMesh.receiveShadow = true;
+      group.add(ovalMesh);
+    }
+  }
+
   const addMergedGround = (geos, material) => {
     if (!geos.length) return;
     const merged = mergeGeometries(geos, false);
@@ -337,6 +377,8 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
 
   const landmarks = {
     jesse: null,
+    swallow: null,
+    quadTwinSpire: null,
     mizzouRec: null,
     ellis: null,
     muTower: null,
@@ -388,6 +430,8 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
       const bArea = Math.max(1, (b.maxX - b.minX) * (b.maxY - b.minY));
 
       if (name === 'Jesse Hall') landmarks.jesse = { b, height };
+      if (name === 'Swallow Hall') landmarks.swallow = { b, height };
+      if (name === 'Residence on Francis Quad') landmarks.quadTwinSpire = { b, height };
       if (name === 'Student Recreation Center') landmarks.mizzouRec = { b, height };
       if (name === 'Ellis Library') landmarks.ellis = { b, height };
       if (name === 'Memorial Union Tower') landmarks.muTower = { b, height };
@@ -397,6 +441,9 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
       if (name === 'The Tiger Hotel') landmarks.hotel = { b, height };
 
       if (SKIP_RAW_EXTRUDE.has(name)) continue;
+      // Clear obstructing foreground buildings on Stankowski Field (Rec Turn 3) & Mel Carnahan Quad lawn (Lowry final turn)
+      if (bcx > 46 && bcx < 188 && bcy > 42 && bcy < 220) continue;
+      if (bcx > 66 && bcx < 194 && bcy > 250 && bcy < 432) continue;
 
       if (!name) {
         // Delete ALL unnamed Overture building parts overlapping Memorial Stadium (removes East Stand red house!)
@@ -493,7 +540,15 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   // 6. Landmarks (corridor-safe, bbox-driven)
   if (landmarks.jesse) {
     const { b, height } = landmarks.jesse;
-    group.add(buildJesseAccents((b.minX + b.maxX) / 2, -(b.minY + b.maxY) / 2, (landmarks.jesse.ridge || height) - 0.6, -b.maxY));
+    group.add(buildJesseAccents((b.minX + b.maxX) / 2, -(b.minY + b.maxY) / 2, (landmarks.jesse.ridge || height) - 0.6, -b.maxY, track));
+  }
+  if (landmarks.swallow) {
+    const sw = buildSwallowTower(landmarks.swallow.b, track, isNight);
+    if (sw) group.add(sw);
+  }
+  if (landmarks.quadTwinSpire) {
+    const ts = buildTwinSpireFacade(landmarks.quadTwinSpire.b, track, isNight);
+    if (ts) group.add(ts);
   }
 
   if (bbox.minX <= 120 && bbox.maxX >= 92 && bbox.minY <= 720 && bbox.maxY >= 695) {
@@ -542,6 +597,68 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
     group.add(buildHotelNeonSign(landmarks.hotel.b, landmarks.hotel.height, preset));
   }
 
+  // Rec Turn 1: Mizzou Tiger-Striped Vintage School Bus on wooden display deck
+  let hasTigerBus = false;
+  if (bbox.minX <= 415 && bbox.maxX >= 398 && bbox.minY <= 142 && bbox.maxY >= 120) {
+    const bus = buildTigerBusPavilion(track);
+    if (bus) {
+      group.add(bus);
+      hasTigerBus = true;
+      // Reserve footprint so cheering grandstands never spawn in front of the Tiger Bus!
+      colliders.push({
+        name: 'TigerBusPavilion',
+        minX: 398.5,
+        maxX: 412.5,
+        minZ: -141.5,
+        maxZ: -126.5,
+        edges: [
+          [398.5, -141.5, 412.5, -141.5],
+          [412.5, -141.5, 412.5, -126.5],
+          [412.5, -126.5, 398.5, -126.5],
+          [398.5, -126.5, 398.5, -141.5]
+        ],
+        mapRings: []
+      });
+    }
+  }
+
+  // Rec Turn 3: Stankowski Athletic Field (terracotta track, 3 cross soccer pitches, gold sideline boxes & MU circle)
+  let hasStankowski = false;
+  if (bbox.minX <= 185 && bbox.maxX >= 60 && bbox.minY <= 215 && bbox.maxY >= 55) {
+    const field = buildStankowskiField(track);
+    if (field) {
+      group.add(field);
+      hasStankowski = true;
+    }
+  }
+
+  // Quad North Turnaround: Semicircular raised coursed-limestone garden planter
+  if (bbox.minX <= 110 && bbox.maxX >= 92 && bbox.minY <= 815 && bbox.maxY >= 795) {
+    const planter = buildQuadNorthPlanter(track);
+    if (planter) group.add(planter);
+  }
+
+  // Lowry Mall West Entry Plaza: Two small sculpture Easter eggs (LOWRY MALL monolith fountain + tilted Sundial needle)
+  if (bbox.minX <= 222 && bbox.maxX >= 204 && bbox.minY <= 566 && bbox.maxY >= 546) {
+    group.add(buildLowryMallSculptures(track));
+  }
+
+  // Lowry Final Turn: Tiger Plaza "OLD MISSOURI" blue waterfall pool + bronze Tiger statue + wide open green lawn
+  let hasTigerPlaza = false;
+  if (bbox.minX <= 190 && bbox.maxX >= 135 && bbox.minY <= 310 && bbox.maxY >= 252) {
+    const tp = buildTigerPlazaFountain(track);
+    if (tp) {
+      group.add(tp);
+      hasTigerPlaza = true;
+    }
+  }
+
+  // Stadium Champions Dr Left Horizon: Multi-tier South Endzone Champions Club & glowing "HOME" Jumbotron
+  if (bbox.minX <= -200 && bbox.maxX >= -275 && bbox.minY <= -660 && bbox.maxY >= -695) {
+    const champ = buildStadiumChampionsComplex(track, preset);
+    if (champ) group.add(champ);
+  }
+
   // Distant skyline anchors
   group.add(buildSmokestacks([[-300, -780], [-283, -762]]));
   group.add(buildWaterTower(470, -640));
@@ -573,6 +690,9 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   addLm('stadium', landmarks.stadiumBBox, 110);
   addLm('courthouse', landmarks.courthouse?.b, 25);
   addLm('hotel', landmarks.hotel?.b, 15);
+  if (hasStankowski) landmarkPoints.push({ name: 'stankowski', x: 119, z: -136, r: 64, railR: 102 });
+  if (hasTigerPlaza) landmarkPoints.push({ name: 'tigerPlaza', x: 150, z: -266, r: 28, railR: 108 });
+  if (hasTigerBus) landmarkPoints.push({ name: 'tigerBus', x: 404.8, z: -134.0, r: 10, railR: 34 });
   if (bbox.minX <= 120 && bbox.maxX >= 92 && bbox.minY <= 720 && bbox.maxY >= 695) {
     const c = toWorld(106, 708);
     landmarkPoints.push({ name: 'columns', x: c.x, z: c.z, r: 16, railR: 120 });
@@ -648,7 +768,16 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   });
   const inSite = (x, z) => site.userData.used.some((u) => Math.hypot(u.x - x, u.z - z) < u.r);
   const inBowl = (x, my) => x > -365 && x < -185 && my > -690 && my < -305; // Faurot Field and its south stand
-  const plantable = (x, my) => !inSite(x, -my) && !inBowl(x, my) && (insideAny(grassPolygons, x, my) || (zone !== 'downtown' && !nearStreet(x, my)));
+  const inStankowski = (x, my) => x > 44 && x < 194 && my > 42 && my < 224;
+  // Reserve ALL of Mel Carnahan Quad (x: 66..200, y: 246..445) from random scattered trees so ONLY our
+  // symmetrical Left & Right double-row tree avenues grow on both flanks and the entire center lawn stays empty!
+  const inCarnahanQuad = (x, my) => x > 66 && x < 200 && my > 246 && my < 445;
+  const plantable = (x, my) =>
+    !inSite(x, -my) &&
+    !inBowl(x, my) &&
+    !inStankowski(x, my) &&
+    !inCarnahanQuad(x, my) &&
+    (insideAny(grassPolygons, x, my) || (zone !== 'downtown' && !nearStreet(x, my)));
   for (let i = 0; i < 3200 && treePts.length < 340; i++) {
     const mx = bbox.minX + rand() * (bbox.maxX - bbox.minX);
     const my = bbox.minY + rand() * (bbox.maxY - bbox.minY);
@@ -673,12 +802,97 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
       const off = edge + 6.5 + hash01(side, i) * 3;
       const x = f.pos.x + f.right.x * off * side, z = f.pos.z + f.right.z * off * side;
       const my = -z;
+      if (x > 72 && x < 140 && my > 625 && my < 790) continue;
       if (track.getNearestTrackFrame(x, z).dist < edge + 4.5) continue;
       if (!plantable(x, my) || insideAny(pavedPolygons, x, my)) continue;
       if (colliders.some((c) => x > c.minX - 4 && x < c.maxX + 4 && z > c.minZ - 4 && z < c.maxZ + 4)) continue;
       if (treePts.some((t) => Math.hypot(t.x - x, t.z - z) < 7)) continue;
       if (inSightline(x, z)) continue;
       treePts.push({ x, z });
+    }
+  }
+
+  // Francis Quad: Lush double-layered rows of tall mature shade trees tucked strictly along BOTH outer flanks
+  // (keeping the inner grass around The Columns & Swallow Hall's West front completely open!)
+  if (bbox.minX <= 165 && bbox.maxX >= 50 && bbox.minY <= 780 && bbox.maxY >= 628) {
+    // Inner-perimeter lawn edge rows (hugged close to the outer chain-fence at x = 76 & x = 135.5,
+    // leaving a clean open window in front of Swallow Hall y = 615..648 next to The Columns!)
+    for (const sideX of [76.2, 135.5]) {
+      for (let my = 634, idx = 0; my <= 774; my += 11.5, idx++) {
+        if (sideX > 100 && my < 652) continue; // keep Swallow Hall front next to The Columns crystal clear (A2/A3)
+        if (Math.abs(my - 708) < 10) continue; // keep immediate East/West flanks of The Columns open (A1/A3)
+        const mx = sideX + (hash01(sideX, idx, 3) - 0.5) * 1.6;
+        const wz = -my;
+        if (track.getNearestTrackFrame(mx, wz).dist < 9.4) continue;
+        if (track.leadFrames?.some((lf) => Math.hypot(lf.pos.x - mx, lf.pos.z - wz) < 8.2)) continue;
+        if (colliders.some((c) => mx > c.minX - 3.2 && mx < c.maxX + 3.2 && wz > c.minZ - 3.2 && wz < c.maxZ + 3.2)) continue;
+        if (treePts.some((t) => Math.hypot(t.x - mx, t.z - wz) < 6.5)) continue;
+        treePts.push({ x: mx, z: wz, s: 1.55 + hash01(idx, sideX, 9) * 0.38, noRedbud: true });
+      }
+    }
+    // Outer-roadside flanking rows (outside the East/West brick roads at x = 53.5 & x = 156.5 where clear of buildings)
+    for (const outerX of [53.5, 156.5]) {
+      for (let my = 632, idx = 0; my <= 776; my += 12.0, idx++) {
+        const mx = outerX + (hash01(outerX, idx, 11) - 0.5) * 2.0;
+        const wz = -my;
+        if (track.getNearestTrackFrame(mx, wz).dist < 9.6) continue;
+        if (colliders.some((c) => mx > c.minX - 3.6 && mx < c.maxX + 3.6 && wz > c.minZ - 3.6 && wz < c.maxZ + 3.6)) continue;
+        if (treePts.some((t) => Math.hypot(t.x - mx, t.z - wz) < 6.8)) continue;
+        treePts.push({ x: mx, z: wz, s: 1.52 + hash01(idx, outerX, 15) * 0.4, noRedbud: true });
+      }
+    }
+  }
+
+  // Mel Carnahan Quad (Lowry final turn — A4, A5, B1, B2):
+  // Dense double-row avenues of tall mature trees strictly along the LEFT (West) and RIGHT (East) sides,
+  // leaving the entire 48m-wide central grass mall behind the Tiger Fountain completely empty all the way to Jesse Hall!
+  if (hasTigerPlaza) {
+    // Axis runs from South head (148, 266) North-Northwest toward Jesse Hall (122, 436)
+    for (let stepIdx = 0; stepIdx <= 15; stepIdx++) {
+      const t = stepIdx / 15;
+      const my = 262 + t * 172; // y = 262 .. 434
+      const axisX = 148 - t * 24; // x = 148 -> 124 (aimed straight at Jesse Hall dome!)
+      // Left (West) double-row flank (27m and 38m left of center axis)
+      for (const [rowIdx, lat] of [[0, -27], [1, -38]]) {
+        const mx = axisX + lat + (hash01(stepIdx, rowIdx, 31) - 0.5) * 2.4;
+        const wy = my + (rowIdx ? 5.5 : 0);
+        const wz = -wy;
+        if (track.getNearestTrackFrame(mx, wz).dist < 10.2) continue;
+        if (colliders.some((c) => mx > c.minX - 3.2 && mx < c.maxX + 3.2 && wz > c.minZ - 3.2 && wz < c.maxZ + 3.2)) continue;
+        if (treePts.some((p) => Math.hypot(p.x - mx, p.z - wz) < 6.2)) continue;
+        treePts.push({ x: mx, z: wz, s: 1.55 + hash01(mx, wy, 17) * 0.42, noRedbud: true });
+      }
+      // Right (East) double-row flank (26m and 36m right of center axis; starts at y >= 286 so the SE corner
+      // rounding Rollins -> 9th St looks straight into the open central lawn & Tiger Fountain!)
+      if (my >= 286) {
+        for (const [rowIdx, lat] of [[2, 26], [3, 36]]) {
+          const mx = axisX + lat + (hash01(stepIdx, rowIdx, 47) - 0.5) * 2.2;
+          const wy = my + (rowIdx === 3 ? 5.5 : 0);
+          const wz = -wy;
+          if (mx > 193.5) continue; // keep clear of 9th St railing at x = 198
+          if (track.getNearestTrackFrame(mx, wz).dist < 10.2) continue;
+          if (colliders.some((c) => mx > c.minX - 3.2 && mx < c.maxX + 3.2 && wz > c.minZ - 3.2 && wz < c.maxZ + 3.2)) continue;
+          if (treePts.some((p) => Math.hypot(p.x - mx, p.z - wz) < 6.2)) continue;
+          treePts.push({ x: mx, z: wz, s: 1.5 + hash01(mx, wy, 29) * 0.4, noRedbud: true });
+        }
+      }
+    }
+  }
+
+  // Autumn shade trees surrounding the Hitt St / Kuhlman Court parking lot & lawn (Lowry & Grand)
+  if (bbox.minX <= 372 && bbox.maxX >= 295 && bbox.minY <= 425 && bbox.maxY >= 338) {
+    const lotTrees = [
+      [368, 346], [368, 366], [368, 394], [368, 414],
+      [348, 340], [348, 420],
+      [324, 348], [322, 370], [322, 392], [324, 414],
+      [304, 358], [302, 384], [306, 408]
+    ];
+    for (const [mx, my] of lotTrees) {
+      const wz = -my;
+      if (track.getNearestTrackFrame(mx, wz).dist < 11.0) continue;
+      if (!isClearOfBuildings(mx, wz, 2.5, 2.5, 2.0)) continue;
+      if (treePts.some((t) => Math.hypot(t.x - mx, t.z - wz) < 7.5)) continue;
+      treePts.push({ x: mx, z: wz, s: 1.28 + hash01(mx, my, 23) * 0.34 });
     }
   }
   const redbudShare = trackData.season === 'spring' && !isAutumn ? 0.2 : 0;
@@ -700,7 +914,7 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
           const x = f.pos.x + f.right.x * off * side + f.tangent.x * jitter;
           const z = f.pos.z + f.right.z * off * side + f.tangent.z * jitter;
           const my = -z;
-          if (inBowl(x, my) || insideAny(pavedPolygons, x, my) || nearStreet(x, my)) continue;
+          if (inBowl(x, my) || inStankowski(x, my) || insideAny(pavedPolygons, x, my) || nearStreet(x, my)) continue;
           if (track.getNearestTrackFrame(x, z).dist < edge + 2.0) continue;
           if (track.leadFrames?.some((lf) => Math.hypot(lf.pos.x - x, lf.pos.z - z) < 6.2)) continue;
           if (!isClearOfBuildings(x, z, 0.8, 0.8, 0.8)) continue;

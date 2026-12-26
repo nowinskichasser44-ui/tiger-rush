@@ -9,9 +9,12 @@ import { canvasTex,
   scoreboardTexture,
   stadiumFasciaTexture,
   midfieldLogoTexture,
+  stankowskiLogoTexture,
+  championsJumboTexture,
   endzoneWordTexture,
   hotelSignTexture,
-  lampPoolTexture
+  lampPoolTexture,
+  runningTrackTexture
 } from './style.js';
 import { HALF_ROAD_WIDTH, CURB_W } from './track.js';
 
@@ -80,9 +83,9 @@ export function buildTrees(points, seed = 11, redbudShare = 0.18, autumn = false
 
   const items = points.map((p) => ({
     ...p,
-    s: 0.8 + r() * 0.6,
+    s: p.s ?? (0.8 + r() * 0.6),
     rot: r() * 6.28,
-    kind: r() < effectiveRedbud ? 'redbud' : Math.floor(r() * leafColors.length)
+    kind: !p.noRedbud && r() < effectiveRedbud ? 'redbud' : Math.floor(r() * leafColors.length)
   }));
 
   const trunks = instanced(trunkGeo, solid(PALETTE.trunk, { roughness: 1 }), items, (d, it) => {
@@ -271,6 +274,7 @@ export function buildLampposts(points, preset = 'afternoon') {
   return g;
 }
 
+
 /** Knee-high posts with a sagging chain between them, along a ring of [x,z] points. */
 export function buildChainFence(ringXZ, spacing = 3.2) {
   const pts = [];
@@ -307,6 +311,7 @@ export function buildChainFence(ringXZ, spacing = 3.2) {
   g.add(new THREE.LineSegments(lg, mat('chainLine', () => new THREE.LineBasicMaterial({ color: PALETTE.ironBlack }))));
   return g;
 }
+
 
 /**
  * The six Ionic columns on Francis Quad (photos 06, 12). Built ~15% over life size so they
@@ -374,62 +379,202 @@ export function buildTheColumns(x, z) {
   return g;
 }
 
-/** Jesse Hall: white drum, dark ribbed dome, lantern, and white north portico. */
-export function buildJesseAccents(x, z, roofY, porticoZ) {
+
+/** Jesse Hall: Beaux-Arts multi-tiered colonnaded dome + proportioned 4-column portico over rusticated stone base. */
+export function buildJesseAccents(x, z, roofY, porticoZ, track = null) {
   const g = new THREE.Group();
   g.name = 'JesseAccents';
-  const white = solid(PALETTE.whiteTrim, { roughness: 0.7 });
-  const dark = solid(PALETTE.domeDark, { roughness: 0.55, metalness: 0.15 });
+  const white = solid(PALETTE.whiteTrim, { roughness: 0.68 });
+  const stone = solid(0xe5dbc2, { roughness: 0.78 });
+  const dark = solid(PALETTE.domeDark, { roughness: 0.52, metalness: 0.16 });
+  const glass = solid(PALETTE.glass, { roughness: 0.28 });
+  const gold = solid(PALETTE.gold, { roughness: 0.4, metalness: 0.35 });
+  const brick = wallMaterial('brick_arched');
+
+  // 1. Multi-tier Classical Dome (square clock base -> colonnaded drum -> ribbed slate dome with oculi -> lantern & spire)
   const drum = new THREE.Group();
   drum.position.set(x, roofY, z);
-  const add = (geo, m, y) => { const o = new THREE.Mesh(geo, m); o.position.y = y; drum.add(o); return o; };
-  add(new THREE.CylinderGeometry(8.6, 9.0, 3.2, 16), white, 1.6);
-  add(new THREE.CylinderGeometry(7.2, 7.4, 8.8, 16), white, 7.6);
-  const winGeo = new THREE.BoxGeometry(1.1, 4.6, 0.3);
-  const glass = solid(PALETTE.glass, { roughness: 0.3 });
+  const add = (geo, m, y, ox = 0, oz = 0) => {
+    const o = new THREE.Mesh(geo, m);
+    o.position.set(ox, y, oz);
+    drum.add(o);
+    return o;
+  };
+  // Square Beaux-Arts clock pedestal with corner pilasters & 4 clock dials
+  add(new THREE.BoxGeometry(15.4, 3.6, 15.4), white, 1.8);
+  add(new THREE.BoxGeometry(16.4, 0.7, 16.4), stone, 3.85);
+  const clockDial = new THREE.CylinderGeometry(1.35, 1.35, 0.24, 16);
+  const clockRim = new THREE.TorusGeometry(1.4, 0.14, 6, 16);
+  for (const [cx0, cz0, rx0, rz0, ry0] of [
+    [0, -7.75, Math.PI / 2, 0, 0],
+    [0, 7.75, Math.PI / 2, 0, 0],
+    [-7.75, 0, 0, Math.PI / 2, Math.PI / 2],
+    [7.75, 0, 0, Math.PI / 2, Math.PI / 2]
+  ]) {
+    const d0 = add(clockDial, dark, 2.0, cx0, cz0);
+    d0.rotation.set(rx0, 0, rz0);
+    const r0 = add(clockRim, gold, 2.0, cx0 * 1.01, cz0 * 1.01);
+    r0.rotation.y = ry0;
+  }
+
+  // Octagonal transition plinth + round colonnaded drum with 12 engaged white columns & tall arched windows
+  add(new THREE.CylinderGeometry(8.5, 8.9, 1.6, 16), stone, 4.9);
+  add(new THREE.CylinderGeometry(7.0, 7.2, 8.6, 20), white, 9.9);
+  const winGeo = new THREE.BoxGeometry(1.15, 5.1, 0.35);
+  const drumColGeo = new THREE.CylinderGeometry(0.32, 0.36, 8.2, 8);
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
     const w = new THREE.Mesh(winGeo, glass);
-    w.position.set(Math.sin(a) * 7.3, 7.8, Math.cos(a) * 7.3);
+    w.position.set(Math.sin(a) * 7.12, 9.9, Math.cos(a) * 7.12);
     w.rotation.y = a;
     drum.add(w);
+    const ca = a + Math.PI / 12;
+    const dc = new THREE.Mesh(drumColGeo, white);
+    dc.position.set(Math.sin(ca) * 7.55, 9.9, Math.cos(ca) * 7.55);
+    drum.add(dc);
   }
-  add(new THREE.CylinderGeometry(7.6, 7.6, 0.8, 16), white, 12.3);
-  add(new THREE.SphereGeometry(7.0, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), dark, 12.7);
-  const rib = new THREE.TorusGeometry(7.05, 0.18, 4, 16, Math.PI / 2);
+  add(new THREE.CylinderGeometry(7.9, 7.7, 0.95, 20), white, 14.5);
+
+  // Dark-slate ribbed dome + 4 cardinal white dormer oculi + slender white lantern & golden finial
+  add(new THREE.SphereGeometry(7.15, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), dark, 14.95);
+  const rib = new THREE.TorusGeometry(7.2, 0.16, 4, 18, Math.PI / 2);
   for (let i = 0; i < 12; i++) {
     const m = new THREE.Mesh(rib, white);
-    m.position.y = 12.7;
+    m.position.y = 14.95;
     m.rotation.set(0, (i / 12) * Math.PI * 2, 0);
     drum.add(m);
   }
-  add(new THREE.CylinderGeometry(1.6, 1.8, 3.4, 10), white, 21.2);
-  add(new THREE.ConeGeometry(1.5, 4.5, 10), white, 25.1);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    const oc = add(new THREE.BoxGeometry(1.7, 2.2, 1.5), white, 17.4, Math.sin(a) * 6.0, Math.cos(a) * 6.0);
+    oc.rotation.y = a;
+    const ow = add(new THREE.CylinderGeometry(0.48, 0.48, 0.3, 12), glass, 17.5, Math.sin(a) * 6.72, Math.cos(a) * 6.72);
+    ow.rotation.x = Math.PI / 2;
+    ow.rotation.z = -a;
+  }
+  add(new THREE.CylinderGeometry(2.1, 2.3, 1.0, 12), white, 22.2);
+  add(new THREE.CylinderGeometry(1.65, 1.8, 3.6, 12), white, 24.4);
+  add(new THREE.SphereGeometry(1.72, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), dark, 26.2);
+  add(new THREE.ConeGeometry(0.65, 3.8, 10), white, 29.4);
+  add(new THREE.SphereGeometry(0.42, 10, 8), gold, 31.4);
   g.add(drum);
 
+  // 2. Proportioned Beaux-Arts North Portico:
+  //    1-story rusticated white-stone triple-entrance base -> 4 tall columns spanning floors 2-3 ->
+  //    flat entablature & open white balustrade terrace -> upper central pavilion pediment behind!
   const p = new THREE.Group();
   p.position.set(x, 0, porticoZ);
-  const col = new THREE.CylinderGeometry(0.45, 0.52, 10.5, 10);
-  for (let i = 0; i < 6; i++) {
-    const c = new THREE.Mesh(col, white);
-    c.position.set(-9.5 + i * 3.8, 5.25, -2.6);
-    p.add(c);
+
+  // Rusticated 1-story white-limestone ground base (y = 0..4.35 m) with 3 dark recessed entrance portals
+  const base = new THREE.Mesh(new THREE.BoxGeometry(20.6, 4.35, 4.6), stone);
+  base.position.set(0, 2.175, -2.3);
+  const baseCap = new THREE.Mesh(new THREE.BoxGeometry(21.4, 0.42, 5.0), white);
+  baseCap.position.set(0, 4.38, -2.35);
+  p.add(base, baseCap);
+  for (const dx of [-5.8, 0, 5.8]) {
+    const door = new THREE.Mesh(new THREE.BoxGeometry(2.4, 3.3, 0.45), glass);
+    door.position.set(dx, 1.75, -4.45);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.35, 0.65), white);
+    frame.position.set(dx, 3.5, -4.5);
+    p.add(door, frame);
   }
-  const ent = new THREE.Mesh(new THREE.BoxGeometry(23, 1.4, 6), white);
-  ent.position.set(0, 11.2, -1.5);
-  p.add(ent);
-  const ped = new THREE.Shape();
-  ped.moveTo(-11.8, 0); ped.lineTo(11.8, 0); ped.lineTo(0, 4); ped.closePath();
-  const pm = new THREE.Mesh(new THREE.ExtrudeGeometry(ped, { depth: 6, bevelEnabled: false }), white);
-  pm.position.set(0, 11.9, -4.5);
-  p.add(pm);
-  const steps = new THREE.Mesh(new THREE.BoxGeometry(24, 0.9, 4), solid(PALETTE.stepsStone));
-  steps.position.set(0, 0.45, -5.5);
-  p.add(steps);
+  for (let s = 0; s < 3; s++) {
+    const step = new THREE.Mesh(new THREE.BoxGeometry(19.6 - s * 0.8, 0.26 * (s + 1), 2.4 - s * 0.55), solid(PALETTE.stepsStone));
+    step.position.set(0, 0.13 * (s + 1), -5.3 + s * 0.35);
+    p.add(step);
+  }
+
+  // 4 stately white columns standing on the 1st-floor base (y = 4.55..13.05 m)
+  const colShaft = new THREE.CylinderGeometry(0.46, 0.54, 8.1, 12);
+  const colBase = new THREE.BoxGeometry(1.4, 0.45, 1.4);
+  const colCap = new THREE.BoxGeometry(1.55, 0.55, 1.55);
+  for (const cx0 of [-7.5, -2.5, 2.5, 7.5]) {
+    const cb = new THREE.Mesh(colBase, white);
+    cb.position.set(cx0, 4.78, -4.0);
+    const cs = new THREE.Mesh(colShaft, white);
+    cs.position.set(cx0, 8.95, -4.0);
+    const cc = new THREE.Mesh(colCap, white);
+    cc.position.set(cx0, 13.15, -4.0);
+    p.add(cb, cs, cc);
+  }
+
+  // Classical white entablature + open balustrade terrace at y = 13.4..15.1 m
+  const ent = new THREE.Mesh(new THREE.BoxGeometry(20.8, 1.15, 4.9), white);
+  ent.position.set(0, 13.95, -2.35);
+  const railTop = new THREE.Mesh(new THREE.BoxGeometry(20.6, 0.22, 0.45), white);
+  railTop.position.set(0, 15.25, -4.45);
+  p.add(ent, railTop);
+  const balGeo = new THREE.BoxGeometry(0.22, 0.72, 0.22);
+  for (let bx = -9.6; bx <= 9.61; bx += 0.96) {
+    const bal = new THREE.Mesh(balGeo, stone);
+    bal.position.set(bx, 14.85, -4.45);
+    p.add(bal);
+  }
+
+  // Proportioned white-trimmed brick pediment crowning the 4th-story raised central pavilion (y = 18.2 m)
+  // + Full 3D 4th-story raised central brick attic block & East/West pedimented end pavilions!
+  const centralBlock = new THREE.Mesh(createWorldUvBox(25.6, 18.2, 16.0), brick);
+  centralBlock.position.set(0, 9.1, 6.8);
+  const centralCornice = new THREE.Mesh(new THREE.BoxGeometry(26.6, 0.65, 16.8), white);
+  centralCornice.position.set(0, 18.2, 6.8);
+  p.add(centralBlock, centralCornice);
+
+  const pedOuter = new THREE.Shape();
+  pedOuter.moveTo(-11.6, 0); pedOuter.lineTo(11.6, 0); pedOuter.lineTo(0, 3.4); pedOuter.closePath();
+  const pedTrim = new THREE.Mesh(new THREE.ExtrudeGeometry(pedOuter, { depth: 1.4, bevelEnabled: false }), white);
+  pedTrim.position.set(0, 18.4, -1.75);
+  const pedInner = new THREE.Shape();
+  pedInner.moveTo(-9.8, 0.28); pedInner.lineTo(9.8, 0.28); pedInner.lineTo(0, 2.92); pedInner.closePath();
+  const pedBrick = new THREE.Mesh(new THREE.ExtrudeGeometry(pedInner, { depth: 1.5, bevelEnabled: false }), brick);
+  pedBrick.position.set(0, 18.4, -1.8);
+  p.add(pedTrim, pedBrick);
+
+  // Symmetrical East & West projecting end pavilions with rusticated white-stone ground bases & brick pediments
+  // Set slightly back (+6.2 m South from porticoZ) and corridor-checked so Grand Tour's NE exit at (151, 604) stays 100% clear!
+  const slateMat = solid(PALETTE.slateRoof, { roughness: 0.72 });
+  for (const ex of [-44.5, 44.5]) {
+    const worldEx = x + ex;
+    const localEz = 6.2;
+    const worldEz = porticoZ + localEz;
+    if (track && !track.isBoxClearOfCorridor(worldEx, worldEz, 21.6, 6.2, 1.0)) continue;
+    const endPav = new THREE.Mesh(createWorldUvBox(20.5, 14.8, 5.2), brick);
+    endPav.position.set(ex, 7.4, localEz);
+    const endBase = new THREE.Mesh(new THREE.BoxGeometry(21.1, 4.35, 5.6), stone);
+    endBase.position.set(ex, 2.175, localEz - 0.05);
+    const endCornice = new THREE.Mesh(new THREE.BoxGeometry(21.5, 0.6, 5.8), white);
+    endCornice.position.set(ex, 14.9, localEz - 0.05);
+    p.add(endPav, endBase, endCornice);
+    for (const wx of [-5.4, 0, 5.4]) {
+      const gw = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.5, 0.25), glass);
+      gw.position.set(ex + wx, 2.1, localEz - 2.82);
+      p.add(gw);
+    }
+    const eOuter = new THREE.Shape();
+    eOuter.moveTo(-10.8, 0); eOuter.lineTo(10.8, 0); eOuter.lineTo(0, 4.2); eOuter.closePath();
+    const eTrim = new THREE.Mesh(new THREE.ExtrudeGeometry(eOuter, { depth: 5.4, bevelEnabled: false }), white);
+    eTrim.position.set(ex, 15.1, localEz - 2.8);
+    const eInner = new THREE.Shape();
+    eInner.moveTo(-9.0, 0.3); eInner.lineTo(9.0, 0.3); eInner.lineTo(0, 3.65); eInner.closePath();
+    const eBrick = new THREE.Mesh(new THREE.ExtrudeGeometry(eInner, { depth: 5.55, bevelEnabled: false }), brick);
+    eBrick.position.set(ex, 15.1, localEz - 2.88);
+    p.add(eTrim, eBrick);
+  }
+  // White gabled roof dormers along the East & West wings between center & end pavilions
+  for (const dx of [-27, -20, 20, 27]) {
+    const dm = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.2, 3.2), white);
+    dm.position.set(dx, 15.6, 3.2);
+    const dw = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.5, 0.2), glass);
+    dw.position.set(dx, 15.6, 1.55);
+    const dr = new THREE.Mesh(new THREE.ConeGeometry(1.8, 1.2, 4).rotateY(Math.PI / 4), slateMat);
+    dr.position.set(dx, 17.2, 3.2);
+    p.add(dm, dw, dr);
+  }
+
   g.add(p);
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return g;
 }
+
 
 /** Distant skyline: two power-plant smokestacks. */
 export function buildSmokestacks(points) {
@@ -445,6 +590,7 @@ export function buildSmokestacks(points) {
   }
   return g;
 }
+
 
 /** Distant skyline: White Water Tower. */
 export function buildWaterTower(x, z) {
@@ -475,6 +621,7 @@ export function buildWaterTower(x, z) {
   g.add(tank, domeTop, domeBot, finial);
   return g;
 }
+
 
 /**
  * Lowry & Grand landmark 2 (P0 #3): Authentic Memorial Union Gothic Bell Tower & Pointed Archway.
@@ -684,6 +831,7 @@ export function buildMemorialUnionArch(towerBBox, track, preset = 'afternoon') {
   return g;
 }
 
+
 /** Lowry landmark 3: Speakers Circle circular paved plaza. */
 export function buildSpeakersCircle(x, z) {
   const g = new THREE.Group();
@@ -699,6 +847,7 @@ export function buildSpeakersCircle(x, z) {
   g.add(outer, inner, accentRing);
   return g;
 }
+
 
 /**
  * Build a triangular prism grass hillside sloping DOWN toward +Z (South, facing Faurot Field).
@@ -961,7 +1110,7 @@ export function buildMemorialStadium(stadiumBBox, track, preset = 'afternoon', s
     }
   }
 
-  // Iconic 50-Yard-Line Center-Field Mizzou Block "M" Logo Medallion (sits cleanly above turf strip at y = 0.095)
+  // Iconic 50-Yard-Line Center-Field Oval Roaring Tiger Head Emblem (sits cleanly above turf strip at y = 0.095)
   const logoMat = mat(`midfieldLogoMat:${isLit}`, () =>
     new THREE.MeshBasicMaterial({
       map: midfieldLogoTexture(),
@@ -971,7 +1120,7 @@ export function buildMemorialStadium(stadiumBBox, track, preset = 'afternoon', s
       polygonOffsetFactor: -3
     })
   );
-  const centerLogo = new THREE.Mesh(new THREE.PlaneGeometry(25, 25), logoMat);
+  const centerLogo = new THREE.Mesh(new THREE.PlaneGeometry(38, 23.75), logoMat);
   centerLogo.rotation.x = -Math.PI / 2;
   // Orient upright for players plunging South off Rock M down Faurot Field!
   centerLogo.rotation.z = Math.PI;
@@ -1152,6 +1301,7 @@ export function buildMemorialStadium(stadiumBBox, track, preset = 'afternoon', s
   return g;
 }
 
+
 /** Grand Tour landmark: elevated CH-HSMB Skybridge (bottom at y = 7.2 m >= 5 m). */
 export function buildSkybridge(b, track) {
   const g = new THREE.Group();
@@ -1192,6 +1342,7 @@ export function buildSkybridge(b, track) {
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return g;
 }
+
 
 /** Downtown landmark 1: Boone County Courthouse freestanding columns + clock cupola dome. */
 export function buildCourthouseAccents(b, height) {
@@ -1238,6 +1389,7 @@ export function buildCourthouseAccents(b, height) {
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return g;
 }
+
 
 /**
  * Downtown landmark 2 (P1 #7): Retro hotel tower using the same lit-window facade material
@@ -1316,6 +1468,1046 @@ export function buildHotelNeonSign(b, height, preset = 'afternoon') {
     g.add(br);
   }
   g.add(blade, bladeStrip);
+
+  return g;
+}
+
+
+/**
+ * Rec Turn 1 landmark: Iconic Mizzou Tiger-Striped Vintage School Bus ("MIZZOU" header,
+ * golden-yellow body with black tiger stripes, black fenders/grille/headlights) parked on a
+ * raised cedar-wood display deck with steps & colorful autumn shrubs facing Hitt St!
+ */
+export function buildTigerBusPavilion(track) {
+  const cx = 404.8, cz = -134.0;
+  if (track && !track.isBoxClearOfCorridor(cx, cz, 9.2, 10.6, 0.8)) return null;
+
+  const g = new THREE.Group();
+  g.name = 'TigerBusPavilion';
+  g.position.set(cx, 0, cz);
+  // Face North-West toward drivers rounding Rec Turn 1 onto Hitt St
+  g.rotation.y = -2.42;
+
+  const wood = solid(0xc99f6e, { roughness: 0.85 });
+  const woodEdge = solid(0xb28452, { roughness: 0.88 });
+  const black = solid(0x16171a, { roughness: 0.65 });
+  const tire = solid(0x111214, { roughness: 0.9 });
+  const glass = solid(0x1e2a34, { roughness: 0.22, metalness: 0.2 });
+  const chrome = solid(0xd8dce0, { roughness: 0.3, metalness: 0.6 });
+  const lamp = solid(0xfff1c2, { emissive: 0xffd275, emissiveIntensity: 0.65, roughness: 0.3 });
+  const amber = solid(0xff981a, { emissive: 0xff8800, emissiveIntensity: 0.7, roughness: 0.35 });
+
+  const stripeBodyMat = mat('tigerBusStripeMat', () => {
+    const map = canvasTex(512, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#f2ae1c';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#141518';
+      for (let i = -40; i < w + 60; i += 46) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i + 18, 0);
+        ctx.lineTo(i - 6, h * 0.52);
+        ctx.lineTo(i + 14, h);
+        ctx.lineTo(i - 4, h);
+        ctx.lineTo(i - 22, h * 0.5);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }, { repeat: true });
+    return new THREE.MeshStandardMaterial({ map, roughness: 0.48, metalness: 0.08 });
+  });
+
+  const headerMat = mat('tigerBusHeaderMat', () => {
+    const map = canvasTex(512, 128, (ctx, w, h) => {
+      ctx.fillStyle = '#f2ae1c';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#d95b16';
+      for (const ox of [54, 92, w - 92, w - 54]) {
+        ctx.beginPath();
+        ctx.arc(ox, h * 0.54, 15, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#141518';
+      ctx.font = '900 84px "Saira Condensed", "Arial Narrow", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('MIZZOU', w / 2, h * 0.56);
+    }, { repeat: false });
+    return new THREE.MeshStandardMaterial({ map, roughness: 0.45 });
+  });
+
+  const add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => {
+    const mesh = new THREE.Mesh(geo, m);
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(rx, ry, rz);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    g.add(mesh);
+    return mesh;
+  };
+
+  // 1. Raised wooden timber display deck + 3 wooden front-left steps
+  add(new THREE.BoxGeometry(5.2, 0.58, 8.6), woodEdge, 0, 0.29, 0);
+  add(new THREE.BoxGeometry(5.0, 0.08, 8.4), wood, 0, 0.6, 0);
+  for (let s = 0; s < 3; s++) {
+    add(new THREE.BoxGeometry(1.3, 0.19 * (s + 1), 1.9), wood, -3.1 + s * 0.35, 0.095 * (s + 1), 2.7);
+  }
+  // Landscaped planter box with colorful red/gold/green shrubs beside the deck
+  add(new THREE.BoxGeometry(2.2, 0.52, 4.8), woodEdge, 3.65, 0.26, 0.6);
+  for (const [bx, bz, col, sc] of [
+    [3.65, -1.0, 0x4f8a3c, 0.85],
+    [3.7, 0.3, 0xc84b31, 0.95],
+    [3.6, 1.6, 0xd9a441, 0.9],
+    [3.8, 2.5, 0x5e9a45, 0.78]
+  ]) {
+    add(new THREE.IcosahedronGeometry(sc, 1), solid(col, { roughness: 0.9, flatShading: true }), bx, 0.92, bz);
+  }
+
+  // 2. Mizzou Tiger-Striped Vintage School Bus (local +Z = front nose facing the road!)
+  const yDeck = 0.64;
+  // Support plinth & chassis rails
+  add(new THREE.BoxGeometry(1.8, 0.52, 5.8), black, 0, yDeck + 0.26, -0.3);
+  // 4 chunky tires + gold hubs + flared black front fenders
+  const wheelGeo = new THREE.CylinderGeometry(0.58, 0.58, 0.38, 14).rotateZ(Math.PI / 2);
+  const hubGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.42, 10).rotateZ(Math.PI / 2);
+  const goldSolid = solid(PALETTE.gold, { roughness: 0.4, metalness: 0.25 });
+  for (const [wx, wz] of [[-1.32, 2.15], [1.32, 2.15], [-1.32, -1.95], [1.32, -1.95]]) {
+    add(wheelGeo, tire, wx, yDeck + 0.58, wz);
+    add(hubGeo, goldSolid, wx, yDeck + 0.58, wz);
+  }
+  for (const sx of [-1.22, 1.22]) {
+    add(new THREE.BoxGeometry(0.46, 0.42, 1.45), black, sx, yDeck + 1.05, 2.15);
+  }
+
+  // Protruding tiger-striped snub nose hood + black grille + headlights + front bumper
+  add(new THREE.BoxGeometry(2.05, 1.22, 1.85), stripeBodyMat, 0, yDeck + 1.38, 2.35);
+  add(new THREE.BoxGeometry(2.68, 0.28, 0.32), black, 0, yDeck + 0.78, 3.35);
+  add(new THREE.BoxGeometry(1.22, 0.68, 0.14), black, 0, yDeck + 1.35, 3.28);
+  for (const sx of [-0.76, 0.76]) {
+    add(new THREE.CylinderGeometry(0.18, 0.18, 0.14, 12).rotateX(Math.PI / 2), chrome, sx, yDeck + 1.35, 3.28);
+    add(new THREE.CylinderGeometry(0.14, 0.14, 0.16, 12).rotateX(Math.PI / 2), lamp, sx, yDeck + 1.35, 3.3);
+    add(new THREE.BoxGeometry(0.22, 0.12, 0.12), amber, sx, yDeck + 1.04, 3.29);
+  }
+
+  // Main passenger cabin + arched golden roof + MIZZOU destination header above split windshield
+  add(new THREE.BoxGeometry(2.65, 2.15, 5.1), stripeBodyMat, 0, yDeck + 1.92, -1.05);
+  // Black rub-rails along both sides
+  for (const sx of [-1.35, 1.35]) {
+    add(new THREE.BoxGeometry(0.06, 0.12, 5.12), black, sx, yDeck + 1.45, -1.05);
+    add(new THREE.BoxGeometry(0.06, 0.1, 5.12), black, sx, yDeck + 2.02, -1.05);
+  }
+  // Curved golden-yellow roof cap + MIZZOU front header sign
+  const roofCap = new THREE.CylinderGeometry(1.34, 1.34, 5.15, 14, 1, false, 0, Math.PI);
+  roofCap.rotateZ(Math.PI / 2);
+  roofCap.rotateY(Math.PI / 2);
+  roofCap.scale(1, 0.34, 1);
+  add(roofCap, goldSolid, 0, yDeck + 2.98, -1.05);
+  add(
+    new THREE.BoxGeometry(2.42, 0.56, 0.24),
+    [goldSolid, goldSolid, goldSolid, goldSolid, headerMat, goldSolid],
+    0,
+    yDeck + 3.04,
+    1.46
+  );
+
+  // Split dark front windshield + side passenger windows + black West-Coast side mirrors
+  for (const sx of [-0.58, 0.58]) {
+    add(new THREE.BoxGeometry(0.98, 0.76, 0.12), glass, sx, yDeck + 2.38, 1.48);
+  }
+  add(new THREE.BoxGeometry(0.1, 0.8, 0.14), black, 0, yDeck + 2.38, 1.49);
+  for (let wz = -3.0; wz <= 0.8; wz += 0.92) {
+    add(new THREE.BoxGeometry(2.71, 0.72, 0.68), glass, 0, yDeck + 2.38, wz);
+  }
+  for (const sx of [-1.48, 1.48]) {
+    add(new THREE.BoxGeometry(0.14, 0.52, 0.08), black, sx, yDeck + 2.35, 1.38);
+  }
+
+  return g;
+}
+
+
+/**
+ * Rec Turn 3 landmark: Stankowski Athletic Field (West of 9th St straight, x: 56..182, y: 55..215).
+ * Replaces the obstructing red building & roadside trees with an authentic aerial-matched stadium pitch:
+ * terracotta 8-lane running track, 3 cross-field mowed green soccer pitches, 6 bright Mizzou Gold
+ * sideline rectangular boxes, round Mizzou Gold "MU" center emblem, white goals & floodlights.
+ */
+export function buildStankowskiField(track) {
+  const g = new THREE.Group();
+  g.name = 'StankowskiField';
+  const cx = 119, cz = -136; // map (119, 136), right alongside Rec's West straight (x = 195)
+  const trackW = 124, trackL = 158;
+  const turfW = 98, turfL = 134;
+
+  const trackMat = mat('stankowskiTrackMat', () =>
+    new THREE.MeshStandardMaterial({ map: runningTrackTexture(), roughness: 0.93 })
+  );
+  const turfDark = solid(PALETTE.turfDark, { roughness: 0.97 });
+  const turfLight = solid(PALETTE.turfLight, { roughness: 0.97 });
+  const lineMat = solid(PALETTE.turfLine, { roughness: 0.88 });
+  const goldMat = solid(PALETTE.gold, { roughness: 0.75 });
+  const iron = solid(PALETTE.ironBlack, { roughness: 0.6 });
+  const flood = solid(PALETTE.lampGlow, { emissive: PALETTE.lampGlow, emissiveIntensity: 0.85 });
+
+  // 1. Terracotta-red 8-lane running track perimeter with rounded corners & white lane lines
+  const rr = 18;
+  const trShape = new THREE.Shape();
+  const hw = trackW / 2, hl = trackL / 2;
+  trShape.moveTo(-hw + rr, -hl);
+  trShape.lineTo(hw - rr, -hl);
+  trShape.quadraticCurveTo(hw, -hl, hw, -hl + rr);
+  trShape.lineTo(hw, hl - rr);
+  trShape.quadraticCurveTo(hw, hl, hw - rr, hl);
+  trShape.lineTo(-hw + rr, hl);
+  trShape.quadraticCurveTo(-hw, hl, -hw, hl - rr);
+  trShape.lineTo(-hw, -hl + rr);
+  trShape.quadraticCurveTo(-hw, -hl, -hw + rr, -hl);
+  const trGeo = new THREE.ShapeGeometry(trShape, 12);
+  trGeo.rotateX(-Math.PI / 2);
+  const trMesh = new THREE.Mesh(trGeo, trackMat);
+  trMesh.position.set(cx, 0.05, cz);
+  trMesh.receiveShadow = true;
+  g.add(trMesh);
+
+  // Crisp white running-lane boundary rings on the terracotta track
+  for (const inset of [2.5, 6.0, 9.5]) {
+    const w0 = trackW - inset * 2, l0 = trackL - inset * 2;
+    for (const sx of [-1, 1]) {
+      const ln = new THREE.Mesh(new THREE.PlaneGeometry(0.28, l0 - 24), lineMat);
+      ln.rotation.x = -Math.PI / 2;
+      ln.position.set(cx + sx * (w0 / 2), 0.054, cz);
+      g.add(ln);
+    }
+    for (const sz of [-1, 1]) {
+      const ln = new THREE.Mesh(new THREE.PlaneGeometry(w0 - 24, 0.28), lineMat);
+      ln.rotation.x = -Math.PI / 2;
+      ln.position.set(cx, 0.054, cz + sz * (l0 / 2));
+      g.add(ln);
+    }
+  }
+
+  // 2. Two-tone mowed green intramural soccer turf field
+  const baseTurf = new THREE.Mesh(new THREE.PlaneGeometry(turfW, turfL), turfDark);
+  baseTurf.rotation.x = -Math.PI / 2;
+  baseTurf.position.set(cx, 0.058, cz);
+  baseTurf.receiveShadow = true;
+  g.add(baseTurf);
+
+  for (let zOff = -turfL / 2 + 5.5; zOff < turfL / 2; zOff += 11.2) {
+    const stripe = new THREE.Mesh(new THREE.PlaneGeometry(turfW, 5.6), turfLight);
+    stripe.rotation.x = -Math.PI / 2;
+    stripe.position.set(cx, 0.061, cz + zOff);
+    stripe.receiveShadow = true;
+    g.add(stripe);
+  }
+
+  // 3. Six bright Mizzou Gold rectangular endzone/team boxes (3 per East/West sideline, matching aerial photo!)
+  const subCenters = [-42, 0, 42];
+  for (const side of [-1, 1]) {
+    for (const zc of subCenters) {
+      const goldBox = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 34.0), goldMat);
+      goldBox.rotation.x = -Math.PI / 2;
+      goldBox.position.set(cx + side * (turfW / 2 - 5.2), 0.066, cz + zc);
+      g.add(goldBox);
+    }
+  }
+
+  // 4. White touchlines, 3 cross-field soccer pitches, center circles, penalty boxes & 6 soccer goals
+  const flatLine = (w, d, x, z) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), lineMat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.068, z);
+    g.add(m);
+  };
+  const pitchXSpan = turfW - 20.5;
+  for (const zc of subCenters) {
+    const pz = cz + zc;
+    // Outer boundary of each cross-field
+    flatLine(pitchXSpan, 0.36, cx, pz - 17);
+    flatLine(pitchXSpan, 0.36, cx, pz + 17);
+    flatLine(0.36, 34, cx - pitchXSpan / 2, pz);
+    flatLine(0.36, 34, cx + pitchXSpan / 2, pz);
+    // Halfway line & center circle (skip center circle on middle pitch where the gold MU medallion sits)
+    flatLine(0.32, 34, cx, pz);
+    if (zc !== 0) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(4.8, 5.15, 24), lineMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(cx, 0.069, pz);
+      g.add(ring);
+    }
+    // Penalty boxes & white soccer goal frames on East & West ends
+    for (const s of [-1, 1]) {
+      const gx = cx + s * (pitchXSpan / 2);
+      flatLine(9.5, 0.32, gx - s * 4.75, pz - 8.5);
+      flatLine(9.5, 0.32, gx - s * 4.75, pz + 8.5);
+      flatLine(0.32, 17.0, gx - s * 9.5, pz);
+      // White soccer goal posts + crossbar
+      for (const gz of [-2.8, 2.8]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.3, 6), lineMat);
+        post.position.set(gx + s * 0.4, 1.15, pz + gz);
+        g.add(post);
+      }
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 5.76), lineMat);
+      bar.position.set(gx + s * 0.4, 2.28, pz);
+      g.add(bar);
+    }
+  }
+
+  // 5. Giant round Mizzou Gold center medallion with bold black "MU" emblem
+  const muMat = mat('stankowskiCenterLogoMat', () =>
+    new THREE.MeshBasicMaterial({
+      map: stankowskiLogoTexture(),
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3
+    })
+  );
+  const muLogo = new THREE.Mesh(new THREE.PlaneGeometry(19.5, 19.5), muMat);
+  muLogo.rotation.x = -Math.PI / 2;
+  // Upright when viewed from the road on the East looking West across the field
+  muLogo.rotation.z = Math.PI / 2;
+  muLogo.position.set(cx, 0.074, cz);
+  muLogo.renderOrder = 3;
+  g.add(muLogo);
+
+  // 6. Slim athletic perimeter floodlight poles outside the running track
+  for (const lx of [cx - trackW / 2 - 2.2, cx + trackW / 2 + 1.8]) {
+    for (const lz of [cz - 54, cz, cz + 54]) {
+      if (track && !track.isBoxClearOfCorridor(lx, lz, 2.0, 2.0, 1.2)) continue;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 18, 7), iron);
+      pole.position.set(lx, 9, lz);
+      pole.castShadow = true;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.1, 3.2), flood);
+      head.position.set(lx, 18.2, lz);
+      g.add(pole, head);
+    }
+  }
+
+  return g;
+}
+
+
+/**
+ * Quad North Turnaround landmark: Semicircular raised rough-cut tan-limestone retaining-wall flower bed
+ * with overhanging grey limestone coping cap, dark cobble border apron, soil & spring blooms.
+ */
+/**
+ * Quad North Turnaround landmark (B5 fix): Authentic semicircular / crescent raised rough-cut
+ * warm-tan limestone retaining-wall flower bed hugging the inside left curve of the 8th St Circle turnaround,
+ * with overhanging segmented light-grey stone coping cap, dark slate-cobble border apron, dark mulch & spring blooms.
+ */
+export function buildQuadNorthPlanter(track) {
+  // Center placed so the R = 6.4 m NE-facing stone crescent hugs ~1.3 m outside the left trackside railing!
+  const cx = 103.6, cz = -796.8;
+  const R = 6.4, H = 0.96;
+
+  // Verify every point of the semicircular planter footprint clears the driving corridor
+  if (track) {
+    for (let a = 0; a <= Math.PI * 2; a += Math.PI / 4) {
+      if (!track.isBoxClearOfCorridor(cx + Math.cos(a) * (R + 0.4), cz + Math.sin(a) * (R + 0.4), 0.6, 0.6, 0.55)) {
+        return null;
+      }
+    }
+  }
+
+  const g = new THREE.Group();
+  g.name = 'QuadNorthPlanter';
+  g.position.set(cx, 0, cz);
+  // Orient the 180° curved stone face toward North-East (+X, -Z in world) so it hugs the road bend!
+  g.rotation.y = 2.32;
+
+  const stoneWall = wallMaterial('sandstone');
+  const coping = solid(0xc6c3ba, { roughness: 0.68 });
+  const copingJoint = solid(0x96938b, { roughness: 0.8 });
+  const cobble = solid(0x35393f, { roughness: 0.92 });
+  const grassPadMat = solid(PALETTE.lawn, { roughness: 0.98 });
+  const soil = solid(0x3e2d20, { roughness: 0.98 });
+  const foliage = solid(0x5b8f3d, { roughness: 0.88, flatShading: true });
+  const daffodil = solid(0xf5e99c, { roughness: 0.78, flatShading: true });
+  const creamBloom = solid(0xf7f4e8, { roughness: 0.78, flatShading: true });
+
+  // Green lawn base mask (y = 0.048) hiding any stray grey background street ribbon underneath the planter
+  const lawnMask = new THREE.Mesh(new THREE.CircleGeometry(R + 3.2, 24), grassPadMat);
+  lawnMask.rotation.x = -Math.PI / 2;
+  lawnMask.position.set(-1.2, 0.048, 0.4);
+  lawnMask.receiveShadow = true;
+  g.add(lawnMask);
+
+  // True 180° D-shaped / semicircular cross-section (curved wall on +Z local side facing the road bend, flat chord back)
+  const makeHalfDisk = (rad, depth) => {
+    const s = new THREE.Shape();
+    s.absarc(0, 0, rad, 0, Math.PI, false);
+    s.lineTo(-rad, 0);
+    s.closePath();
+    const geo = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 24 });
+    geo.rotateX(Math.PI / 2); // shape XY -> XZ (+Y shape -> +Z local outward bulge), extrude +Z -> -Y (downward)
+    return geo;
+  };
+
+  // Dark cobblestone border apron hugging the base of the curved stone wall (as seen in Google Street View!)
+  const cobbleGeo = makeHalfDisk(R + 0.92, 0.07);
+  const cobbleMesh = new THREE.Mesh(cobbleGeo, cobble);
+  cobbleMesh.position.y = 0.115;
+  cobbleMesh.receiveShadow = true;
+  g.add(cobbleMesh);
+
+  // Curved coursed warm-tan limestone retaining wall (world-meter UVs so individual rough-cut stones read crisply!)
+  const arcSpan = Math.PI * 1.04;
+  const arcStart = -Math.PI * 0.52;
+  const cyl = new THREE.CylinderGeometry(R, R + 0.1, H, 26, 1, true, arcStart, arcSpan);
+  const uv = cyl.attributes.uv;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) * (arcSpan * R * 0.85), (1 - uv.getY(i)) * H * 1.15);
+  }
+  // Rotate so cylinder theta=0 (+Z) aligns with our half-disk +Z bulge!
+  const curvedWall = new THREE.Mesh(cyl, stoneWall);
+  curvedWall.position.y = H / 2 + 0.05;
+  curvedWall.castShadow = true;
+  curvedWall.receiveShadow = true;
+  g.add(curvedWall);
+
+  // Straight back stone closure wall along the chord
+  const backWall = new THREE.Mesh(createWorldUvBox(R * 2, H, 0.55), stoneWall);
+  backWall.position.set(0, H / 2 + 0.05, -0.15);
+  backWall.castShadow = true;
+  g.add(backWall);
+
+  // Thick overhanging light-grey cut-limestone coping cap + radial stone joint lines
+  const capShape = new THREE.Shape();
+  capShape.absarc(0, 0, R + 0.26, -0.04, Math.PI + 0.04, false);
+  capShape.lineTo(-(R + 0.26), -0.42);
+  capShape.lineTo(R + 0.26, -0.42);
+  capShape.closePath();
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, R - 0.42, 0.02, Math.PI - 0.02, false);
+  hole.lineTo(-(R - 0.42), 0.02);
+  hole.closePath();
+  capShape.holes.push(hole);
+  const capGeo = new THREE.ExtrudeGeometry(capShape, { depth: 0.16, bevelEnabled: false, curveSegments: 26 });
+  capGeo.rotateX(Math.PI / 2);
+  const capMesh = new THREE.Mesh(capGeo, coping);
+  capMesh.position.y = H + 0.21;
+  capMesh.castShadow = true;
+  capMesh.receiveShadow = true;
+  g.add(capMesh);
+
+  for (let i = 1; i < 12; i++) {
+    const a = (i / 12) * Math.PI;
+    const jnt = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.17, 0.7), copingJoint);
+    jnt.position.set(Math.cos(a) * (R - 0.08), H + 0.135, Math.sin(a) * (R - 0.08));
+    jnt.rotation.y = Math.PI / 2 - a;
+    g.add(jnt);
+  }
+
+  // Raised dark mulch soil interior + crescent band of spring bulb foliage & pale yellow/white daffodils
+  const soilMesh = new THREE.Mesh(makeHalfDisk(R - 0.35, 0.88), soil);
+  soilMesh.position.y = H - 0.02;
+  soilMesh.receiveShadow = true;
+  g.add(soilMesh);
+
+  for (let ring = 1.8; ring <= R - 0.85; ring += 0.95) {
+    const steps = Math.max(7, Math.round(ring * 3.8));
+    for (let i = 0; i <= steps; i++) {
+      const a = 0.08 + ((Math.PI - 0.16) * i) / steps;
+      const px = Math.cos(a) * ring, pz = Math.sin(a) * ring;
+      const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 0), foliage);
+      leaf.scale.set(1.2, 0.48, 1.2);
+      leaf.position.set(px, H + 0.04, pz);
+      g.add(leaf);
+      if ((i + Math.round(ring * 2)) % 2 === 0) {
+        const fl = new THREE.Mesh(new THREE.IcosahedronGeometry(0.18, 0), i % 2 ? daffodil : creamBloom);
+        fl.position.set(px * 0.98, H + 0.24, pz * 0.98);
+        g.add(fl);
+      }
+    }
+  }
+
+  return g;
+}
+
+
+/**
+ * Lowry Mall West Plaza Easter Eggs:
+ * 1) "LOWRY MALL" upright tan-limestone waterfall fountain monolith with bronze plaques & cascading water
+ * 2) Compact tilted dark-bronze Sundial Needle & Sphere sculpture in a raised limestone curb bed
+ */
+export function buildLowryMallSculptures(track) {
+  const g = new THREE.Group();
+  g.name = 'LowryMallSculptures';
+
+  const stone = solid(0xcab48c, { roughness: 0.84 });
+  const stoneCap = solid(0xd8c5a0, { roughness: 0.78 });
+  const bronze = solid(0x3a2b22, { roughness: 0.42, metalness: 0.55 });
+  const plaque = solid(0x23262b, { roughness: 0.45, metalness: 0.4 });
+  const water = mat('lowryFountainWater', () =>
+    new THREE.MeshStandardMaterial({
+      color: 0xd9eef7,
+      emissive: 0x89c4dc,
+      emissiveIntensity: 0.22,
+      roughness: 0.2,
+      transparent: true,
+      opacity: 0.82
+    })
+  );
+  const headerMat = mat('lowryMallMonolithSign', () => {
+    const map = canvasTex(512, 96, (ctx, w, h) => {
+      ctx.fillStyle = '#d4c09a';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#5c4c35';
+      ctx.font = '700 54px "Saira Condensed", "Arial Narrow", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('LOWRY  MALL', w / 2, h / 2 + 2);
+    }, { repeat: false });
+    return new THREE.MeshStandardMaterial({ map, roughness: 0.78 });
+  });
+
+  // Easter Egg 1: LOWRY MALL Stone Waterfall Monolith at map (212.2, 548.5) -> world (212.2, 0, -548.5)
+  const fx = 212.2, fz = -548.5;
+  if (!track || track.isBoxClearOfCorridor(fx, fz, 3.4, 2.6, 0.8)) {
+    const fnt = new THREE.Group();
+    fnt.position.set(fx, 0, fz);
+    // Face South-East toward drivers entering Lowry Mall
+    fnt.rotation.y = 0.62;
+
+    const addF = (geo, m, x, y, z, rx = 0) => {
+      const o = new THREE.Mesh(geo, m);
+      o.position.set(x, y, z);
+      o.rotation.x = rx;
+      o.castShadow = true;
+      o.receiveShadow = true;
+      fnt.add(o);
+      return o;
+    };
+    addF(new THREE.BoxGeometry(3.2, 0.14, 2.0), stoneCap, 0, 0.07, 0);
+    // Left & right upright stone piers flanking central vertical water chute
+    addF(new THREE.BoxGeometry(0.92, 2.25, 0.64), stone, -0.68, 1.2, 0);
+    addF(new THREE.BoxGeometry(0.92, 2.25, 0.64), stone, 0.68, 1.2, 0);
+    addF(new THREE.BoxGeometry(0.44, 2.15, 0.42), bronze, 0, 1.15, -0.04);
+    // Top inscribed "LOWRY MALL" lintel block
+    addF(
+      new THREE.BoxGeometry(2.36, 0.52, 0.7),
+      [stoneCap, stoneCap, stoneCap, stoneCap, headerMat, headerMat],
+      0,
+      2.58,
+      0
+    );
+    // Dark bronze dedication plaques on both sides + cascading water ribbons
+    addF(new THREE.BoxGeometry(0.62, 0.34, 0.05), plaque, -0.68, 1.38, 0.33);
+    addF(new THREE.BoxGeometry(0.62, 0.28, 0.05), plaque, 0.68, 1.48, 0.33);
+    addF(new THREE.BoxGeometry(0.58, 0.24, 0.05), plaque, 0.68, 1.12, 0.33);
+    addF(new THREE.BoxGeometry(0.36, 1.92, 0.12), water, 0, 1.08, 0.18, 0.08);
+    addF(new THREE.BoxGeometry(0.76, 0.05, 0.55), water, 0, 0.16, 0.42);
+    g.add(fnt);
+  }
+
+  // Easter Egg 2: Tilted Bronze Sundial Needle & Sphere Sculpture at map (217.5, 558.2) -> world (217.5, 0, -558.2)
+  const sx = 217.5, sz = -558.2;
+  if (!track || track.isBoxClearOfCorridor(sx, sz, 3.6, 3.6, 0.8)) {
+    const sc = new THREE.Group();
+    sc.position.set(sx, 0, sz);
+    sc.rotation.y = 0.45;
+
+    // Low limestone planter curb around the sculpture
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.42, 3.3), stoneCap);
+    curb.position.y = 0.21;
+    const mulch = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.08, 2.85), solid(0x523c2b));
+    mulch.position.y = 0.43;
+    sc.add(curb, mulch);
+
+    // Tilted dark-bronze disc ring base + slender tapered 5.6 m needle + perched bronze sphere near tip
+    const disc = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.2, 8, 18), bronze);
+    disc.position.set(0.1, 0.72, 0);
+    disc.rotation.set(0.85, 0.2, -0.35);
+    sc.add(disc);
+
+    const pivot = new THREE.Group();
+    pivot.position.set(0.05, 0.55, 0);
+    pivot.rotation.z = 0.22; // characteristic lean from the reference photo
+    const needle = new THREE.Mesh(new THREE.ConeGeometry(0.19, 5.8, 8), bronze);
+    needle.position.y = 2.9;
+    needle.castShadow = true;
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 10), bronze);
+    orb.position.set(0.28, 4.55, 0);
+    orb.castShadow = true;
+    pivot.add(needle, orb);
+    sc.add(pivot);
+    g.add(sc);
+  }
+
+  return g;
+}
+
+
+/**
+ * Lowry Final Turn Vista: Tiger Plaza Blue Reflecting Pool + Bronze Prowling Tiger Statue
+ * on stepped limestone waterfall pedestal with flower bed, opening onto the broad green Mel Carnahan Quad lawn!
+ */
+/**
+ * Lowry Final Turn Vista (B1 + B2 + A4 + A5):
+ * Authentic Tiger Plaza "OLD MISSOURI" Waterfall Fountain & Bronze Tiger Statue relocated to the South head
+ * of the Mel Carnahan Quad central grass mall (map 150, 266 — matching the red arrow in B2 & aerial A5!):
+ * - Rounded D-shaped red-brick & cream-limestone-coped bright azure-blue front pool
+ * - Raised red-brick & stone-capped waterfall wall with "OLD MISSOURI" carved lyric plaque & cascading water sheet
+ * - Heroic Bronze Prowling Tiger perched ON TOP of the waterfall wall, flanked by lush ornamental planters
+ * - Circular tan campus walkways framing the wide open tree-free central grass mall behind it!
+ */
+export function buildTigerPlazaFountain(track) {
+  const cx = 150.0, cz = -266.0; // South head of the open central Mel Carnahan Quad lawn (per B2 red arrow!)
+  if (track && !track.isBoxClearOfCorridor(cx, cz, 18, 18, 1.0)) return null;
+
+  const g = new THREE.Group();
+  g.name = 'TigerPlazaFountain';
+  g.position.set(cx, 0, cz);
+  // Face East-South-East toward karts rounding Lowry's Rollins -> 9th St corner, with Jesse Hall behind!
+  g.rotation.y = 1.12;
+
+  const stone = solid(0xe5d9be, { roughness: 0.75 });
+  const brick = solid(0xa24d38, { roughness: 0.86 });
+  const poolWater = mat('tigerPlazaWater', () =>
+    new THREE.MeshStandardMaterial({
+      color: 0x1694d8,
+      emissive: 0x0e5e94,
+      emissiveIntensity: 0.34,
+      roughness: 0.14,
+      metalness: 0.1
+    })
+  );
+  const waterfallMat = mat('tigerPlazaWaterfall', () =>
+    new THREE.MeshStandardMaterial({
+      color: 0xdff5ff,
+      emissive: 0x8ad2f5,
+      emissiveIntensity: 0.32,
+      roughness: 0.18,
+      transparent: true,
+      opacity: 0.72
+    })
+  );
+  const plaqueMat = mat('oldMissouriPlaque', () => {
+    const map = canvasTex(512, 192, (ctx, w, h) => {
+      ctx.fillStyle = '#cfc4ab';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#9f947c';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(8, 8, w - 16, h - 16);
+      ctx.fillStyle = '#3b352a';
+      ctx.textAlign = 'center';
+      ctx.font = '800 34px "Saira Condensed", Georgia, serif';
+      ctx.fillText('OLD  MISSOURI', w / 2, 46);
+      ctx.font = '600 18px Georgia, serif';
+      ctx.fillText('Old Missouri, Fair Missouri, Dear Old Varsity!', w / 2, 86);
+      ctx.fillText('Ours Are Hearts That Fondly Love Thee, Here Is Health To Thee!', w / 2, 118);
+      ctx.fillText('Proud Art Thou In Classic Beauty Of Thy Noble Past.', w / 2, 150);
+    }, { repeat: false });
+    return new THREE.MeshStandardMaterial({ map, roughness: 0.72 });
+  });
+  const bronze = solid(0x6e4e27, { metalness: 0.65, roughness: 0.36, flatShading: true });
+  const darkBronze = solid(0x362512, { metalness: 0.5, roughness: 0.46, flatShading: true });
+  const palmLeaf = solid(0x5a9438, { roughness: 0.85, flatShading: true });
+  const goldFlower = solid(PALETTE.gold, { roughness: 0.8, flatShading: true });
+
+  const add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => {
+    const mesh = new THREE.Mesh(geo, m);
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(rx, ry, rz);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    g.add(mesh);
+    return mesh;
+  };
+
+  // 1. Paved plaza apron + flanking low red-brick & cream-stone wing walls (as in B1!)
+  const apron = new THREE.Mesh(new THREE.CircleGeometry(10.5, 28), solid(PALETTE.plaza, { roughness: 0.94 }));
+  apron.rotation.x = -Math.PI / 2;
+  apron.position.set(0, 0.056, 1.5);
+  apron.receiveShadow = true;
+  g.add(apron);
+
+  for (const sx of [-7.4, 7.4]) {
+    add(new THREE.BoxGeometry(0.95, 0.95, 5.2), brick, sx, 0.52, 2.6);
+    add(new THREE.BoxGeometry(1.18, 0.18, 5.45), stone, sx, 1.08, 2.6);
+    add(new THREE.BoxGeometry(1.35, 1.18, 1.35), brick, sx, 0.64, 5.1);
+    add(new THREE.BoxGeometry(1.58, 0.22, 1.58), stone, sx, 1.32, 5.1);
+  }
+
+  // 2. Rounded D-shaped red-brick & cream-stone-coped bright azure-blue front pool (local +Z = front)
+  const poolR = 5.4;
+  const makeBasin = (rad, h) => {
+    const s = new THREE.Shape();
+    s.absarc(0, 0, rad, 0, Math.PI, false);
+    s.lineTo(-rad, -1.8);
+    s.lineTo(rad, -1.8);
+    s.closePath();
+    const geo = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 24 });
+    geo.rotateX(Math.PI / 2);
+    return geo;
+  };
+  add(makeBasin(poolR, 0.52), brick, 0, 0.57, 2.2);
+  // Overhanging cream-stone coping rim around the rounded blue basin
+  const rimShape = new THREE.Shape();
+  rimShape.absarc(0, 0, poolR + 0.34, 0, Math.PI, false);
+  rimShape.lineTo(-(poolR + 0.34), -1.85);
+  rimShape.lineTo(poolR + 0.34, -1.85);
+  rimShape.closePath();
+  const rimHole = new THREE.Path();
+  rimHole.absarc(0, 0, poolR - 0.52, 0.03, Math.PI - 0.03, false);
+  rimHole.lineTo(-(poolR - 0.52), -1.55);
+  rimHole.lineTo(poolR - 0.52, -1.55);
+  rimHole.closePath();
+  rimShape.holes.push(rimHole);
+  const rimGeo = new THREE.ExtrudeGeometry(rimShape, { depth: 0.16, bevelEnabled: false, curveSegments: 24 });
+  rimGeo.rotateX(Math.PI / 2);
+  add(rimGeo, stone, 0, 0.72, 2.2);
+  // Bright blue pool water surface + white waterfall splash foam strip
+  add(makeBasin(poolR - 0.45, 0.12), poolWater, 0, 0.62, 2.15);
+  add(new THREE.BoxGeometry(6.8, 0.08, 0.75), waterfallMat, 0, 0.65, 1.15);
+
+  // 3. Raised Red-Brick Waterfall Wall with "OLD MISSOURI" Carved Stone Plaque & Cascading Water Sheet
+  add(new THREE.BoxGeometry(9.6, 2.05, 2.4), brick, 0, 1.08, -0.45);
+  add(new THREE.BoxGeometry(10.1, 0.24, 2.75), stone, 0, 2.2, -0.45);
+  // Recessed "OLD MISSOURI" stone plaque + blue spillway lip + translucent waterfall sheet
+  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 1.45), plaqueMat);
+  plaque.position.set(0, 1.38, 0.78);
+  g.add(plaque);
+  add(new THREE.BoxGeometry(7.5, 0.16, 0.42), poolWater, 0, 2.12, 0.78);
+  add(new THREE.BoxGeometry(7.2, 1.55, 0.08), waterfallMat, 0, 1.34, 0.92, 0.05, 0, 0);
+
+  // 4. Heroic Bronze Prowling Tiger Statue perched ON TOP of the waterfall wall + flanking green planters (as in B1!)
+  add(new THREE.BoxGeometry(2.6, 0.28, 3.6), stone, 0, 2.44, -0.45);
+  for (const sx of [-2.9, 2.9]) {
+    for (let f = 0; f < 5; f++) {
+      const ang = (f / 5) * Math.PI * 2;
+      const frond = add(
+        new THREE.ConeGeometry(0.28, 1.65, 4),
+        palmLeaf,
+        sx + Math.cos(ang) * 0.45,
+        2.95,
+        -0.35 + Math.sin(ang) * 0.4,
+        Math.sin(ang) * 0.55,
+        0,
+        -Math.cos(ang) * 0.55
+      );
+      frond.scale.set(1.2, 1, 0.45);
+    }
+    add(new THREE.IcosahedronGeometry(0.32, 0), goldFlower, sx * 0.78, 2.52, 0.15);
+  }
+
+  const tiger = new THREE.Group();
+  tiger.position.set(0, 2.56, -0.45);
+  tiger.scale.setScalar(1.48);
+  const tAdd = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => {
+    const mesh = new THREE.Mesh(geo, m);
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(rx, ry, rz);
+    mesh.castShadow = true;
+    tiger.add(mesh);
+    return mesh;
+  };
+  tAdd(new THREE.CylinderGeometry(0.52, 0.6, 2.4, 7, 1), bronze, 0, 1.12, -0.1, Math.PI / 2 - 0.08, 0, 0);
+  tAdd(new THREE.SphereGeometry(0.66, 8, 6), bronze, 0, 1.2, 0.95);
+  tAdd(new THREE.SphereGeometry(0.6, 8, 6), bronze, 0, 1.08, -1.2);
+  for (const [lx, lz, rz] of [[-0.36, 1.05, 0.05], [0.36, 1.2, -0.05], [-0.38, -1.25, 0.04], [0.38, -1.05, -0.04]]) {
+    tAdd(new THREE.CylinderGeometry(0.17, 0.21, 1.05, 6), bronze, lx, 0.52, lz, 0.12 * Math.sign(lz), 0, rz);
+    tAdd(new THREE.BoxGeometry(0.34, 0.16, 0.42), bronze, lx, 0.08, lz + 0.1);
+  }
+  tAdd(new THREE.CylinderGeometry(0.36, 0.5, 0.7, 7), bronze, 0, 1.62, 1.28, 0.75, 0, 0);
+  tAdd(new THREE.SphereGeometry(0.46, 8, 6), bronze, 0, 1.98, 1.62);
+  tAdd(new THREE.BoxGeometry(0.42, 0.3, 0.42), bronze, 0, 1.88, 2.0);
+  for (const s of [-1, 1]) {
+    tAdd(new THREE.ConeGeometry(0.13, 0.26, 4), bronze, s * 0.3, 2.36, 1.56, 0, 0, -s * 0.3);
+  }
+  for (let i = 0; i < 5; i++) {
+    for (const s of [-1, 1]) tAdd(new THREE.BoxGeometry(0.07, 0.55, 0.11), darkBronze, s * 0.55, 1.2, -1.0 + i * 0.45, 0, 0, s * 0.35);
+  }
+  g.add(tiger);
+
+  return g;
+}
+
+
+/**
+ * Stadium Champions Dr Left-Horizon Landmark:
+ * Multi-tiered South Endzone Champions Club Pavilion crowned by a massive glowing orange-gold
+ * "MIZZOU / HOME" jumbo LED board & stadium floodlight racks, filling the open left vista on Champions Dr!
+ */
+export function buildStadiumChampionsComplex(track, preset = 'afternoon') {
+  const cx = -236.0, cz = 676.0; // map (-236, -676), 30+ m clear between Champions Dr & Faurot South Endzone
+  if (track && !track.isBoxClearOfCorridor(cx, cz, 78, 26, 1.5)) return null;
+
+  const isLit = preset === 'night' || preset === 'dusk';
+  const g = new THREE.Group();
+  g.name = 'StadiumChampionsComplex';
+  g.position.set(cx, 0, cz);
+  // Angled slightly West-South-West so drivers coming East along Champions Dr see the full glowing facade!
+  g.rotation.y = -0.22;
+
+  const concrete = solid(PALETTE.stadium, { roughness: 0.86 });
+  const dark = solid(0x181a1e, { roughness: 0.65 });
+  const brick = wallMaterial('red_brick', isLit);
+  const glass = solid(0x243442, { roughness: 0.22, metalness: 0.25 });
+  const gold = solid(PALETTE.gold, { roughness: 0.42, emissive: PALETTE.gold, emissiveIntensity: isLit ? 0.35 : 0.08 });
+  const emeraldLed = solid(0x1fa855, { emissive: 0x1fa855, emissiveIntensity: 0.65, roughness: 0.35 });
+  const crimsonLed = solid(0xd9381e, { emissive: 0xd9381e, emissiveIntensity: 0.65, roughness: 0.35 });
+  const screenMat = mat(`championsJumboMat:${isLit}`, () =>
+    new THREE.MeshStandardMaterial({
+      map: championsJumboTexture(),
+      emissive: 0xffffff,
+      emissiveMap: championsJumboTexture(),
+      emissiveIntensity: isLit ? 1.15 : 0.62,
+      roughness: 0.35
+    })
+  );
+
+  const add = (geo, m, x, y, z) => {
+    const mesh = new THREE.Mesh(geo, m);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    g.add(mesh);
+    return mesh;
+  };
+
+  // Multi-tier stadium club & suite pavilion (74 m wide x 20 m deep x 19 m tall)
+  add(createWorldUvBox(72, 7.2, 18), brick, 0, 3.6, 0);
+  // Colonade concrete piers across lower & upper club decks
+  for (let px = -33; px <= 33.1; px += 6.6) {
+    add(new THREE.BoxGeometry(1.3, 18.4, 19.6), concrete, px, 9.2, 0);
+  }
+  // Glazed club suites + cantilevered concourse decks + colorful stadium LED ribbon boards (as in photo!)
+  add(new THREE.BoxGeometry(69, 4.4, 16.5), glass, 0, 10.2, 0);
+  add(new THREE.BoxGeometry(74, 1.1, 21.0), concrete, 0, 7.5, 0);
+  add(new THREE.BoxGeometry(74.4, 0.75, 21.3), emeraldLed, 0, 8.2, 0);
+  add(new THREE.BoxGeometry(69, 3.8, 15.6), glass, 0, 15.2, 0);
+  add(new THREE.BoxGeometry(75, 1.2, 21.4), dark, 0, 13.0, 0);
+  add(new THREE.BoxGeometry(75.4, 0.75, 21.6), crimsonLed, 0, 13.7, 0);
+  add(new THREE.BoxGeometry(76, 1.5, 22.0), dark, 0, 18.4, 0);
+  add(new THREE.BoxGeometry(76.4, 0.65, 22.3), gold, 0, 19.3, 0);
+
+  // Giant glowing orange-gold "HOME" Mizzou Jumbotron rising to y = 35 m above the roof deck!
+  add(new THREE.BoxGeometry(52, 16.2, 2.8), dark, 0, 27.6, 0);
+  add(new THREE.BoxGeometry(22, 2.4, 2.9), gold, 0, 36.6, 0);
+  // Double-sided glowing LED screen (visible from both Champions Dr South & Start Straight North!)
+  for (const [sz, ry] of [[1.48, 0], [-1.48, Math.PI]]) {
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(48.5, 14.4), screenMat);
+    scr.position.set(0, 27.6, sz);
+    scr.rotation.y = ry;
+    g.add(scr);
+  }
+  // Flanking black wing pylons beside the jumbotron
+  for (const sx of [-28.5, 28.5]) {
+    add(new THREE.BoxGeometry(4.2, 15.4, 3.2), dark, sx, 27.2, 0);
+    add(new THREE.BoxGeometry(0.6, 14.2, 3.4), gold, sx, 27.2, 0);
+  }
+
+  return g;
+}
+
+/**
+ * Quad landmark: Swallow Hall's iconic 4.5-story central square red-brick Bell/Entrance Tower
+ * facing West toward The Columns, topped with a steep 4-sided pyramidal dark-slate spire & lucarne.
+ */
+export function buildSwallowTower(b, track, isNight = false) {
+  const cz = -(b.minY + b.maxY) / 2;
+  // Position flush at Swallow Hall's West front facing The Columns (clear of Quad's East brick road at x = 145)
+  const cx = Math.max(b.minX + 3.4, 156.6);
+  if (track && !track.isBoxClearOfCorridor(cx, cz, 8.4, 8.4, 0.8)) return null;
+
+  const g = new THREE.Group();
+  g.name = 'SwallowBellTower';
+  g.position.set(cx, 0, cz);
+
+  const brick = wallMaterial('brick_arched', isNight);
+  const brickSolid = solid(0x984d3b, { roughness: 0.88 });
+  const white = solid(PALETTE.whiteTrim, { roughness: 0.72 });
+  const stone = solid(0xe5dbc2, { roughness: 0.8 });
+  const slate = solid(PALETTE.slateRoof, { roughness: 0.7 });
+  const glass = solid(PALETTE.glass, { roughness: 0.28 });
+
+  const tw = 8.0, tH = 21.0, spireH = 9.4;
+  const shaft = new THREE.Mesh(createWorldUvBox(tw, tH, tw), brick);
+  shaft.position.y = tH / 2;
+  shaft.castShadow = shaft.receiveShadow = true;
+  g.add(shaft);
+
+  for (const y of [1.2, 4.6, 8.2, 11.8, 15.4, tH - 0.35]) {
+    const band = new THREE.Mesh(new THREE.BoxGeometry(tw + 0.45, 0.34, tw + 0.45), white);
+    band.position.y = y;
+    g.add(band);
+  }
+  // West-facing (local -X) white-stone arched entrance portal + triple arched belfry windows (as in A2 & A3!)
+  const portal = new THREE.Mesh(new THREE.BoxGeometry(0.65, 4.4, 4.8), stone);
+  portal.position.set(-tw / 2 - 0.2, 2.2, 0);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.75, 3.4, 2.6), glass);
+  door.position.set(-tw / 2 - 0.25, 1.7, 0);
+  g.add(portal, door);
+
+  for (const wz of [-1.5, 1.5]) {
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.35, 2.9, 1.55), white);
+    frame.position.set(-tw / 2 - 0.05, 13.4, wz);
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.5, 1.18), glass);
+    win.position.set(-tw / 2 - 0.08, 13.4, wz);
+    g.add(frame, win);
+  }
+  for (const wz of [-2.1, 0, 2.1]) {
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.3, 1.45), white);
+    frame.position.set(-tw / 2 - 0.06, 17.6, wz);
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.9, 1.08), glass);
+    win.position.set(-tw / 2 - 0.09, 17.6, wz);
+    g.add(frame, win);
+  }
+
+  // Steep 4-sided pyramidal dark-slate spire + iconic white-trimmed brick gable clock peak on West face (A2/A3!)
+  const cornice = new THREE.Mesh(new THREE.BoxGeometry(tw + 0.9, 0.55, tw + 0.9), white);
+  cornice.position.y = tH + 0.2;
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(tw * 0.78, spireH, 4).rotateY(Math.PI / 4), slate);
+  spire.position.y = tH + 0.45 + spireH / 2;
+  spire.castShadow = true;
+
+  const pkShape = new THREE.Shape();
+  pkShape.moveTo(-2.4, 0); pkShape.lineTo(2.4, 0); pkShape.lineTo(0, 3.2); pkShape.closePath();
+  const pkTrim = new THREE.Mesh(new THREE.ExtrudeGeometry(pkShape, { depth: 1.6, bevelEnabled: false }), white);
+  pkTrim.rotation.y = -Math.PI / 2;
+  pkTrim.position.set(-tw / 2 + 1.45, tH + 0.45, 0);
+  const pkIn = new THREE.Shape();
+  pkIn.moveTo(-1.85, 0.22); pkIn.lineTo(1.85, 0.22); pkIn.lineTo(0, 2.68); pkIn.closePath();
+  const pkBrick = new THREE.Mesh(new THREE.ExtrudeGeometry(pkIn, { depth: 1.72, bevelEnabled: false }), brickSolid);
+  pkBrick.rotation.y = -Math.PI / 2;
+  pkBrick.position.set(-tw / 2 + 1.5, tH + 0.45, 0);
+  const oculus = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.3, 12).rotateZ(Math.PI / 2), white);
+  oculus.position.set(-tw / 2 - 0.18, tH + 1.65, 0);
+  g.add(cornice, spire, pkTrim, pkBrick, oculus);
+
+  // Three crisp white gabled dormers on EACH wing (North & South of the central tower, facing The Columns as in A2 & A3!)
+  for (const dz of [-15.8, -11.6, -7.4, 7.4, 11.6, 15.8]) {
+    if (track && !track.isBoxClearOfCorridor(cx + 0.8, cz + dz, 3.2, 2.6, 0.6)) continue;
+    const dm = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.1, 2.15), white);
+    dm.position.set(0.8, 11.6, dz);
+    const dw = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.2, 12).rotateZ(Math.PI / 2), glass);
+    dw.position.set(-0.62, 11.75, dz);
+    const dr = new THREE.Mesh(new THREE.ConeGeometry(1.75, 1.25, 4).rotateY(Math.PI / 4), slate);
+    dr.position.set(0.8, 13.2, dz);
+    g.add(dm, dw, dr);
+  }
+
+  return g;
+}
+
+/**
+ * Quad Turn 1 Right Building (Residence on Francis Quad): Symmetrical Victorian Romanesque
+ * Red-Brick Hall with TWO octagonal corner towers + steep dark-slate conical spires,
+ * central tall 3-window peaked red-brick gable, and twin stone Romanesque archway entrances!
+ */
+export function buildTwinSpireFacade(b, track, isNight = false) {
+  const westX = b.minX + 1.2;
+  const cz = -(b.minY + b.maxY) / 2;
+  const span = Math.max(26, b.maxY - b.minY);
+  if (track && !track.isBoxClearOfCorridor(westX, cz, 8.0, span + 4, 1.0)) return null;
+
+  const g = new THREE.Group();
+  g.name = 'TwinSpireRomanesqueFacade';
+  g.position.set(westX, 0, cz);
+
+  const brick = wallMaterial('brick_arched', isNight);
+  const brickSolid = solid(0x984d3b, { roughness: 0.88 });
+  const white = solid(PALETTE.whiteTrim, { roughness: 0.72 });
+  const stone = solid(0xdcceB4, { roughness: 0.82 });
+  const slate = solid(PALETTE.slateRoof, { roughness: 0.7 });
+  const glass = solid(PALETTE.glass, { roughness: 0.28 });
+  const darkArch = solid(0x1b1615, { roughness: 0.85 });
+
+  const H = 12.2;
+  // Unify the stepped Overture West wall into one clean symmetrical 3-part Romanesque front
+  const body = new THREE.Mesh(createWorldUvBox(4.2, H, span - 2.0), brick);
+  body.position.set(1.4, H / 2, 0);
+  body.castShadow = body.receiveShadow = true;
+  g.add(body);
+  for (const y of [1.2, 4.7, 8.4, H - 0.25]) {
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.28, span - 1.6), white);
+    belt.position.set(1.4, y, 0);
+    g.add(belt);
+  }
+
+  // 1. Two symmetrical octagonal red-brick corner towers with steep dark-slate conical spires
+  const r = 2.85, tH = 15.0, spireH = 7.2;
+  const octGeo = new THREE.CylinderGeometry(r, r, tH, 8);
+  const ringGeo = new THREE.CylinderGeometry(r + 0.16, r + 0.16, 0.3, 8);
+  const coneGeo = new THREE.ConeGeometry(r + 0.42, spireH, 8);
+  for (const tz of [-(span / 2 - 2.6), span / 2 - 2.6]) {
+    const tow = new THREE.Mesh(octGeo, brickSolid);
+    tow.position.set(-0.6, tH / 2, tz);
+    tow.castShadow = tow.receiveShadow = true;
+    g.add(tow);
+    for (const ry of [1.2, 4.7, 8.4, 12.0, tH - 0.25]) {
+      const rg = new THREE.Mesh(ringGeo, white);
+      rg.position.set(-0.6, ry, tz);
+      g.add(rg);
+    }
+    for (const wy of [6.4, 10.2, 13.4]) {
+      for (const wz of [-0.95, 0.95]) {
+        const wf = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.2, 1.05), white);
+        wf.position.set(-0.6 - r * 0.92, wy, tz + wz * 0.7);
+        const wg = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.85, 0.76), glass);
+        wg.position.set(-0.6 - r * 0.94, wy, tz + wz * 0.7);
+        g.add(wf, wg);
+      }
+    }
+    const sp = new THREE.Mesh(coneGeo, slate);
+    sp.position.set(-0.6, tH + spireH / 2, tz);
+    sp.castShadow = true;
+    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.1, 8), white);
+    fin.position.set(-0.6, tH + spireH + 0.45, tz);
+    g.add(sp, fin);
+  }
+
+  // 2. Central projecting peaked red-brick gable with triple tall arched windows
+  const gw = 10.6;
+  const centerPav = new THREE.Mesh(createWorldUvBox(2.4, H + 1.0, gw), brick);
+  centerPav.position.set(-0.4, (H + 1.0) / 2, 0);
+  centerPav.castShadow = true;
+  g.add(centerPav);
+  for (const wz of [-2.8, 0, 2.8]) {
+    const wf = new THREE.Mesh(new THREE.BoxGeometry(0.32, 6.6, 2.0), white);
+    wf.position.set(-1.62, 7.6, wz);
+    const wg = new THREE.Mesh(new THREE.BoxGeometry(0.4, 6.1, 1.56), glass);
+    wg.position.set(-1.65, 7.6, wz);
+    g.add(wf, wg);
+  }
+  // Peaked red-brick triangular gable + white stone coping + triple upper arches
+  const gShape = new THREE.Shape();
+  gShape.moveTo(-gw / 2 - 0.3, 0);
+  gShape.lineTo(gw / 2 + 0.3, 0);
+  gShape.lineTo(0, 4.8);
+  gShape.closePath();
+  const gTrim = new THREE.Mesh(new THREE.ExtrudeGeometry(gShape, { depth: 2.5, bevelEnabled: false }), white);
+  gTrim.rotation.y = -Math.PI / 2;
+  gTrim.position.set(0.85, H + 1.0, 0);
+  const gIn = new THREE.Shape();
+  gIn.moveTo(-gw / 2 + 0.35, 0.25);
+  gIn.lineTo(gw / 2 - 0.35, 0.25);
+  gIn.lineTo(0, 4.3);
+  gIn.closePath();
+  const gBrick = new THREE.Mesh(new THREE.ExtrudeGeometry(gIn, { depth: 2.62, bevelEnabled: false }), brickSolid);
+  gBrick.rotation.y = -Math.PI / 2;
+  gBrick.position.set(0.91, H + 1.0, 0);
+  g.add(gTrim, gBrick);
+  for (const wz of [-1.5, 0, 1.5]) {
+    const aw = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.8, 0.95), glass);
+    aw.position.set(-1.72, H + 2.3, wz);
+    g.add(aw);
+  }
+
+  // 3. Twin Richardsonian Romanesque round-arched stone entrance portals flanking the central gable
+  const archSpan = (span / 2 - 2.6 + gw / 2) * 0.5;
+  for (const az of [-archSpan, archSpan]) {
+    const surround = new THREE.Mesh(new THREE.BoxGeometry(1.5, 4.4, 4.8), stone);
+    surround.position.set(-0.25, 2.2, az);
+    const archCyl = new THREE.Mesh(new THREE.CylinderGeometry(1.65, 1.65, 1.65, 16, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateY(Math.PI / 2), darkArch);
+    archCyl.position.set(-0.3, 2.2, az);
+    const archBox = new THREE.Mesh(new THREE.BoxGeometry(1.65, 2.2, 3.3), darkArch);
+    archBox.position.set(-0.3, 1.1, az);
+    g.add(surround, archCyl, archBox);
+  }
 
   return g;
 }

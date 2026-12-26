@@ -54,11 +54,20 @@ export function buildSite({ track, clearOfBuildings, isPaved, inSightline, trees
     for (const f of track.leadFrames || []) d = Math.min(d, Math.hypot(f.pos.x - x, f.pos.z - z) - 6);
     return d;
   };
+  const inReservedZone = (x, z) => {
+    const my = -z;
+    // Keep Stankowski Athletic Field, Mel Carnahan Quad / Tiger Plaza lawn, & Quad North Planter pocket open
+    if (x > 42 && x < 193 && my > 40 && my < 224) return true;
+    if (x > 64 && x < 198 && my > 248 && my < 436) return true;
+    if (x > 88 && x < 112 && my > 794 && my < 818) return true;
+    return false;
+  };
   const free = (cx, cz, f, along, deep, allowPaved = false) => {
     const n1 = Math.ceil(along / 4), n2 = Math.max(1, Math.ceil(deep / 4));
     for (let i = 0; i <= n1; i++) for (let j = 0; j <= n2; j++) {
       const a = (i / n1 - 0.5) * along, b = (j / n2 - 0.5) * deep;
       const x = cx + f.tangent.x * a + f.right.x * b, z = cz + f.tangent.z * a + f.right.z * b;
+      if (inReservedZone(x, z)) return false;
       if (roadGap(x, z) < 2.6 || !clearOfBuildings(x, z, 0.5, 0.5, 2.5) || (!allowPaved && isPaved(x, z))) return false;
       if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 4)) return false;
       if (used.some((u) => Math.hypot(u.x - x, u.z - z) < u.r)) return false;
@@ -129,6 +138,27 @@ export function buildSite({ track, clearOfBuildings, isPaved, inSightline, trees
     for (let a = -along / 2 + 0.8, i = 0; a < along / 2; a += 1.3, i++) {
       const x = cx + f.tangent.x * a, z = cz + f.tangent.z * a;
       put(i % 3 === 2 ? 'shrub' : 'mums', i % 3 === 2 ? 0x4d7d3b : i % 3 ? PALETTE.gold : 0xf4efe6, x, z, i, 1, 1, 1);
+    }
+  }
+
+  // Dedicated campus surface parking lot west of Hitt St / Kuhlman Court (Lowry & Grand open right-hand ground)
+  if (zone === 'lowry' || zone === 'grand') {
+    const pcx = 348, pcz = -380; // map (348, 380), west of Hitt St (x = 382)
+    if (roadGap(pcx, pcz) > 18 && clearOfBuildings(pcx, pcz, 18, 32, 2.0)) {
+      put('asphalt', 0x56585c, pcx, pcz, 0, 34, 1, 62);
+      for (const rowX of [pcx - 10.5, pcx + 10.5]) {
+        for (let z = pcz - 27, i = 0; z <= pcz + 27; z += 3.2, i++) {
+          put('stall', 0xf0ece0, rowX, z - 1.6, Math.PI / 2);
+          const r = hash01(i, rowX, 19);
+          if (r < 0.72) {
+            const yaw = (rowX < pcx ? 1 : -1) * (Math.PI / 2);
+            put('carBody', CARS[Math.floor(hash01(rowX, i, 7) * CARS.length)], rowX, z, yaw);
+            put('carGlass', 0x22303b, rowX, z, yaw);
+            put('carDark', 0x111214, rowX, z, yaw);
+          }
+        }
+      }
+      used.push({ x: pcx, z: pcz, r: 36 });
     }
   }
 

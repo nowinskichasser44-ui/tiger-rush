@@ -37,7 +37,7 @@ export const DIFFICULTY = {
       { speedMul: 0.94, cornerK: 0.83 },
       { speedMul: 0.92, cornerK: 0.79 }
     ],
-    trackPace: { stadium: 1.019, downtown: 1.002, grand: 1.003 },
+    trackPace: { stadium: 1.019, downtown: 1.014, grand: 1.003 },
     drift: 0.6,
     tierGoal: 2,
     nitro: 0.5,
@@ -54,7 +54,7 @@ export const DIFFICULTY = {
       { speedMul: 0.997, cornerK: 0.95 },
       { speedMul: 0.982, cornerK: 0.93 }
     ],
-    trackPace: { rec: 0.988, downtown: 1.002, grand: 0.973 },
+    trackPace: { rec: 0.988, downtown: 1.01, grand: 0.973 },
     drift: 0.95,
     tierGoal: 2,
     nitro: 1,

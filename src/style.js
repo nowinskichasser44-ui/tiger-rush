@@ -815,88 +815,208 @@ export function scoreboardTexture() {
   );
 }
 
-/** Faurot Field 50-yard-line center emblem: collegiate Black & Gold Block "M" medallion. */
+/** Faurot Field 50-yard-line center emblem: Black & Gold Oval Roaring Tiger Head profile emblem. */
 export function midfieldLogoTexture() {
-  return cached('midfieldLogo', () =>
-    canvasTex(512, 512, (g, w, h) => {
+  return cached('midfieldLogoOvalTiger', () =>
+    canvasTex(1024, 640, (g, w, h) => {
       g.clearRect(0, 0, w, h);
       const cx = w / 2, cy = h / 2;
+      const rx = 486, ry = 294;
 
-      // Outer athletic black-gold-white medallion ring
-      g.save();
-      g.beginPath();
-      g.arc(cx, cy, 226, 0, Math.PI * 2);
-      g.fillStyle = 'rgba(17,17,17,0.92)';
-      g.fill();
-      g.lineWidth = 14;
-      g.strokeStyle = hex(PALETTE.gold);
-      g.stroke();
-
-      g.beginPath();
-      g.arc(cx, cy, 206, 0, Math.PI * 2);
-      g.lineWidth = 5;
-      g.strokeStyle = hex(PALETTE.whiteTrim);
-      g.stroke();
-
-      // Inner dark turf-tinted shield backdrop with subtle diagonal tiger stripes
-      g.beginPath();
-      g.arc(cx, cy, 198, 0, Math.PI * 2);
-      g.clip();
-      g.fillStyle = 'rgba(24,28,22,0.86)';
-      g.fillRect(0, 0, w, h);
-      g.fillStyle = 'rgba(241,184,45,0.16)';
-      for (let i = -260; i < 520; i += 48) {
+      // 1. Outer black outline -> Mizzou Gold oval ring -> inner black keyline -> solid black oval core
+      const oval = (drx, dry) => {
         g.beginPath();
-        g.moveTo(i, 0);
-        g.lineTo(i + 22, 0);
-        g.lineTo(i - 90, h);
-        g.lineTo(i - 112, h);
-        g.closePath();
-        g.fill();
-      }
-      g.restore();
-
-      // Iconic Collegiate Block "M" with bold black outer stroke, crisp white trim, and Mizzou Gold fill
-      const drawBlockM = () => {
-        g.beginPath();
-        // Classic collegiate slab-serif Block M polygon centered at (256, 250)
-        const pts = [
-          [116, 356], [116, 326], [134, 326], [134, 166], [116, 166], [116, 136],
-          [194, 136], [256, 256], [318, 136],
-          [396, 136], [396, 166], [378, 166], [378, 326], [396, 326], [396, 356],
-          [308, 356], [308, 326], [324, 326], [324, 218], [268, 324], [244, 324],
-          [188, 218], [188, 326], [204, 326], [204, 356]
-        ];
-        g.moveTo(pts[0][0], pts[0][1]);
-        for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
-        g.closePath();
+        g.ellipse(cx, cy, rx + drx, ry + dry, 0, 0, Math.PI * 2);
       };
+      oval(10, 10);
+      g.fillStyle = '#0d0e10';
+      g.fill();
 
-      g.lineJoin = 'miter';
-      g.miterLimit = 6;
-      drawBlockM();
-      g.lineWidth = 24;
-      g.strokeStyle = hex(PALETTE.black);
-      g.stroke();
-
-      drawBlockM();
-      g.lineWidth = 12;
-      g.strokeStyle = hex(PALETTE.whiteTrim);
-      g.stroke();
-
-      drawBlockM();
+      oval(0, 0);
       g.fillStyle = hex(PALETTE.gold);
       g.fill();
 
-      // Bottom collegiate wordmark ribbon inside the ring
-      g.font = 'italic 800 34px "Saira Condensed", "Arial Narrow", sans-serif';
+      oval(-26, -24);
+      g.fillStyle = '#0d0e10';
+      g.fill();
+
+      // Clip everything inside the black oval core so neck spikes & fur sweep cleanly to the gold border
+      g.save();
+      oval(-24, -22);
+      g.clip();
+
+      const poly = (pts, color) => {
+        g.fillStyle = color;
+        g.beginPath();
+        g.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+        g.closePath();
+        g.fill();
+      };
+
+      const GOLD = '#f1a91e';
+      const GOLD_HI = '#ffc436';
+      const WHITE = '#f6f4ee';
+      const BLACK = '#0d0e10';
+
+      // 2. Swept left-side golden mane/neck rays radiating toward the roaring head (signature oval silhouette)
+      poly([
+        [248, 88], [326, 174], [386, 146], [430, 118], [520, 108], [625, 140], [724, 198],
+        [758, 224], [748, 258], [696, 286], [560, 340], [452, 474], [350, 540], [218, 496],
+        [104, 346], [236, 408], [136, 232], [292, 326], [248, 88]
+      ], GOLD);
+
+      // Brighter gold highlight crown along brow, ear & upper nose bridge
+      poly([
+        [334, 134], [472, 142], [588, 152], [712, 198], [750, 226], [716, 242],
+        [584, 212], [442, 198], [344, 168]
+      ], GOLD_HI);
+
+      // Back top ear protrusion (black-outlined gold ear peak)
+      poly([[406, 92], [468, 120], [428, 146], [392, 116]], BLACK);
+      poly([[414, 102], [454, 122], [428, 138]], GOLD_HI);
+
+      // Main swept left ear fold (gold outer rim, dark inner ear hollow)
+      poly([[310, 124], [448, 142], [456, 206], [362, 194]], GOLD_HI);
+      poly([[342, 144], [430, 162], [424, 190], [366, 178]], BLACK);
+
+      // Bold black tiger stripes cutting across neck, cheek & brow
+      // Lower-left neck wedges between gold rays
+      poly([[94, 216], [286, 304], [268, 344], [86, 266]], BLACK);
+      poly([[84, 336], [262, 406], [244, 446], [78, 390]], BLACK);
+      poly([[228, 82], [356, 248], [312, 274], [198, 112]], BLACK);
+      // Forehead & temple tiger stripes
+      poly([[468, 126], [566, 144], [520, 166], [452, 146]], BLACK);
+      poly([[538, 156], [644, 176], [598, 198], [516, 178]], BLACK);
+      // Deep black cheek & jaw shadow sculpting the roaring face
+      poly([
+        [374, 212], [534, 202], [650, 232], [612, 286], [662, 316],
+        [634, 386], [552, 456], [452, 448], [386, 368], [354, 278]
+      ], BLACK);
+      // Golden cheek stripe islands inside the face
+      poly([[404, 224], [492, 240], [472, 272], [392, 250]], GOLD);
+      poly([[388, 282], [468, 302], [448, 332], [378, 308]], GOLD);
+
+      // 3. White lower-left neck ruff spikes + sculpted white muzzle, fangs & lower roaring jaw
+      poly([
+        [204, 434], [332, 428], [314, 388], [378, 412], [362, 364], [426, 408],
+        [456, 466], [542, 474], [552, 538], [434, 578], [306, 560], [186, 504],
+        [268, 496], [174, 458], [262, 464]
+      ], WHITE);
+
+      // Upper white muzzle & snarling lip bridge + whisker grooves
+      poly([
+        [608, 242], [724, 242], [776, 266], [780, 312], [748, 356],
+        [692, 362], [634, 334], [558, 338], [584, 294], [534, 282]
+      ], WHITE);
+      // Dark nose tip (pinkish-amber highlight + black nostrils)
+      poly([[734, 244], [780, 258], [768, 292], [726, 272]], BLACK);
+      poly([[742, 250], [772, 258], [762, 274], [738, 264]], GOLD);
+      // Black whisker-line slashes on white upper muzzle
+      poly([[602, 272], [712, 280], [708, 294], [596, 286]], BLACK);
+      poly([[590, 298], [704, 306], [700, 320], [584, 312]], BLACK);
+      poly([[616, 322], [696, 328], [690, 340], [612, 334]], BLACK);
+
+      // Roaring open mouth cavity + curved white upper & lower fangs + chin
+      poly([[618, 340], [742, 350], [734, 468], [600, 476], [568, 412]], BLACK);
+      // Upper main canine fang & secondary tooth
+      poly([[712, 346], [744, 350], [726, 414], [704, 392]], WHITE);
+      poly([[674, 342], [698, 346], [688, 382]], WHITE);
+      // Lower white roaring jaw, upward curved lower fang & chin ruff
+      poly([
+        [528, 468], [618, 458], [666, 424], [684, 398], [698, 438],
+        [726, 418], [730, 474], [694, 526], [604, 558], [504, 548]
+      ], WHITE);
+      // Black chin tuft cleft lines
+      poly([[582, 514], [656, 496], [648, 512], [576, 528]], BLACK);
+      poly([[556, 538], [634, 524], [626, 538], [552, 550]], BLACK);
+
+      // 4. Fierce slanted white tiger eye with black pupil under heavy brow ridge
+      poly([[516, 206], [590, 218], [566, 246], [506, 228]], WHITE);
+      poly([[542, 212], [568, 218], [560, 238], [538, 232]], BLACK);
+      poly([[548, 218], [556, 220], [554, 226], [546, 224]], WHITE);
+
+      g.restore();
+    }, { repeat: false })
+  );
+}
+
+/** Stankowski Field center emblem: Mizzou Gold circle medallion with bold black "MU" monogram. */
+export function stankowskiLogoTexture() {
+  return cached('stankowskiLogoMU', () =>
+    canvasTex(512, 512, (g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      const cx = w / 2, cy = h / 2;
+      g.beginPath();
+      g.arc(cx, cy, 236, 0, Math.PI * 2);
+      g.fillStyle = hex(PALETTE.gold);
+      g.fill();
+      g.lineWidth = 10;
+      g.strokeStyle = hex(PALETTE.black);
+      g.stroke();
+
+      // Stacked / interlocked collegiate "M" and "U" emblem inside the gold circle
+      g.fillStyle = hex(PALETTE.black);
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.lineWidth = 7;
+      g.font = '900 220px "Saira Condensed", "Arial Narrow", sans-serif';
+      g.fillText('M', cx, cy - 42);
+      g.font = '900 186px "Saira Condensed", "Arial Narrow", sans-serif';
+      g.strokeStyle = hex(PALETTE.gold);
+      g.lineWidth = 14;
+      g.strokeText('U', cx, cy + 72);
+      g.fillText('U', cx, cy + 72);
+    }, { repeat: false })
+  );
+}
+
+/** Stadium South-West Champions Complex jumbo orange-gold LED banner ("MIZZOU / HOME"). */
+export function championsJumboTexture() {
+  return cached('championsJumbo', () =>
+    canvasTex(1024, 320, (g, w, h) => {
+      const grad = g.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, '#c85a08');
+      grad.addColorStop(0.5, '#f08c14');
+      grad.addColorStop(1, '#b84c06');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, w, h);
+
+      // Subtle diagonal tiger stripes in the glowing LED background
+      g.fillStyle = 'rgba(20,12,4,0.22)';
+      for (let x = -180; x < w + 180; x += 92) {
+        g.beginPath();
+        g.moveTo(x, 0);
+        g.lineTo(x + 36, 0);
+        g.lineTo(x - 64, h);
+        g.lineTo(x - 100, h);
+        g.closePath();
+        g.fill();
+      }
+
       g.strokeStyle = hex(PALETTE.black);
-      g.strokeText('MIZZOU  TIGERS', cx, 402);
-      g.fillStyle = hex(PALETTE.whiteTrim);
-      g.fillText('MIZZOU  TIGERS', cx, 402);
+      g.lineWidth = 18;
+      g.strokeRect(9, 9, w - 18, h - 18);
+      g.strokeStyle = hex(PALETTE.goldBright);
+      g.lineWidth = 6;
+      g.strokeRect(22, 22, w - 44, h - 44);
+
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.font = 'italic 900 206px "Saira Condensed", "Arial Narrow", sans-serif';
+      g.lineWidth = 16;
+      g.strokeStyle = hex(PALETTE.goldBright);
+      g.strokeText('HOME', w / 2, h / 2 + 12);
+      g.fillStyle = '#141210';
+      g.fillText('HOME', w / 2, h / 2 + 12);
+
+      // Paw / M emblem inlaid inside the O of HOME
+      g.beginPath();
+      g.arc(w / 2 - 48, h / 2 + 10, 32, 0, Math.PI * 2);
+      g.fillStyle = hex(PALETTE.goldBright);
+      g.fill();
+      g.fillStyle = '#141210';
+      g.font = '900 44px "Saira Condensed", "Arial Narrow", sans-serif';
+      g.fillText('M', w / 2 - 48, h / 2 + 12);
     }, { repeat: false })
   );
 }
