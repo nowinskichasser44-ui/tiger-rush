@@ -1,6 +1,6 @@
 {
   "name": "tiger-rush",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "private": true,
   "description": "Tiger Rush — officially licensed Mizzou campus arcade racer (Vite + Three.js). 6 tracks, 8 languages, desktop + mobile.",
   "type": "module",

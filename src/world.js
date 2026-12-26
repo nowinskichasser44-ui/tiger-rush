@@ -55,15 +55,12 @@ const FLOOR_HEIGHT_M = 3.8;
 const MIN_CLIPPED_AREA_M2 = 6.0;
 
 // Only custom-built pass-through / elevated / open-bowl landmark structures skip raw OSM extrusion.
-// Brewer Field House sits nested inside Student Recreation Center (MizzouRec) in Overture data and
-// would otherwise poke grey roof gables through MizzouRec's green standing-seam roof.
 // All other buildings overlapping the track (e.g. MU North/South, Gwynn, A.P. Green Chapel)
 // have the road corridor universally carved out via polygon-clipping, then keep normal collision!
 const SKIP_RAW_EXTRUDE = new Set([
   'Memorial Union Tower',
   'Faurot Field at Memorial Stadium',
   'CH-HSMB Skybridge',
-  'Brewer Field House',
   'Stankowski Fieldhouse',
   'Mathematical Sciences Building',
   'Strickland Hall',

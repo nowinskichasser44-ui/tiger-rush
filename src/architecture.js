@@ -183,7 +183,12 @@ const WHITE = /Memorial Union|A\.P\. Green|Gwynn|Stanley|Lowry Hall|Mumford|Wate
 
 /** Data-driven overrides for named buildings: facade, height and roof used by addBuilding(). */
 export function massingFor(name, cx, cy, trackZone) {
-  if (/Student Recreation Center/.test(name)) return { kit: 'rec', facade: 'ashlar', height: 10.5, roof: { type: 'flat', eave: 10.5, h: 0, facade: 'ashlar', color: 'green' } };
+  if (/Student Recreation Center/.test(name)) {
+    return { kit: 'rec', facade: 'ashlar', height: 10.5, noRidge: true, roof: { type: 'flat', eave: 10.5, h: 0, facade: 'ashlar', color: 'green' } };
+  }
+  if (/Brewer Field House/.test(name)) {
+    return { kit: 'rec', facade: 'ashlar', height: 11.4, roof: { type: 'flat', eave: 11.4, h: 0, facade: 'ashlar', color: 'green' } };
+  }
   if (/Rothwell Gym/.test(name) || (!name && cx > 350 && cx < 385 && cy > 100 && cy < 145)) {
     return { kit: 'rothwell', facade: 'ashlar', height: 9.6, roof: { type: 'flat', eave: 9.6, h: 0, facade: 'ashlar', color: 'lead' } };
   }
@@ -238,8 +243,16 @@ const KITS = {
   rec(k, faces, o) {
     const green = k.solid(PALETTE.greenMetalRoof, { roughness: 0.5, metalness: 0.25 });
     const cap = k.solid(0xe2d8bf), dark = k.solid(0x23282d, { roughness: 0.5 }), glass = k.glass(0x2a3a46);
-    const hero = nearest(faces.filter((f) => f.len > 20));
-    for (const f of faces) {
+    // Skip Student Recreation Center inner notch walls that are enclosed by Brewer Field House [253..342, 158..214]
+    const visibleFaces = o.noRidge
+      ? faces.filter((f) => {
+          const [mx, mz] = f.point(f.len / 2, 1.5);
+          const my = -mz;
+          return !(mx > 253 && mx < 342 && my > 158 && my < 215);
+        })
+      : faces;
+    const hero = nearest(visibleFaces.filter((f) => f.len > 20));
+    for (const f of visibleFaces) {
       const n = Math.max(1, Math.round(f.len / 23)), step = f.len / n;
       const heroAt = f === hero ? Math.floor(n / 2) : -1;
       for (let i = 0; i < n; i++) {
@@ -247,7 +260,7 @@ const KITS = {
         const w = Math.min(big ? 17 : 10.5, f.len * 0.8), d = big ? 2.6 : 1.5, H = big ? o.eave + 2.2 : o.eave;
         if (w < 6 || !f.clear(uc - w / 2, uc + w / 2, d + 0.4)) continue;
         f.wall('ashlar', uc - w / 2, uc + w / 2, 0, H, d);
-        f.gable('ashlar', green, cap, uc, w, H, w * 0.5, d, 20);
+        f.gable('ashlar', green, cap, uc, w, H, w * 0.5, d, 18);
         f.box(cap, uc - w / 2 - 0.12, uc + w / 2 + 0.12, 0, 1.3, d - 0.2, d + 0.16);
         // the stepped corner caps of the real gables
         for (const s of [-1, 1]) { f.box(cap, uc + s * (w / 2 - 0.55) - 0.6, uc + s * (w / 2 - 0.55) + 0.6, H - 0.4, H + 1.3, d - 1.1, d + 0.15); f.spire(cap, uc + s * (w / 2 - 0.55), H + 1.3, d - 0.5, 0.85, 1.5); }
@@ -269,7 +282,8 @@ const KITS = {
         f.window(u, 1.7, 1.7, 2.6, { frame: dark, glass, bars: 1, rows: 1, t: 0.12 });
       }
     }
-    k.ridge(o.box, o.eave + 0.5, 9, 0.55, green);
+    // Only add hipped green ridge over solid rectangular footprints (Brewer Field House), never floating over a U-notch!
+    if (!o.noRidge) k.ridge(o.box, o.eave + 0.35, 7.6, 0.72, green);
   },
 
   studentCenter(k, faces, o) {
