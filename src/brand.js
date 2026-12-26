@@ -477,11 +477,11 @@ export function buildMizzouDressing(scene, track, world, { preset = 'afternoon',
         const fi = track.isClosed ? (cp.frameIndex + along + n) % n : Math.max(0, Math.min(n - 1, cp.frameIndex + along));
         const f = frames[fi];
         const edge = side < 0 ? Math.abs(f.leftOffset) : f.rightOffset;
-        const off = edge + 4.0;
+        const off = edge + 4.8;
         const x = f.pos.x + f.right.x * off * side;
         const z = f.pos.z + f.right.z * off * side;
         const len = 12;
-        if (!footprintClear(f, side, off - 0.6, off + 3.4, len / 2 + 0.5, 0.8)) continue;
+        if (!footprintClear(f, side, off - 0.8, off + 3.6, len / 2 + 0.6, 0.9)) continue;
         const stand = buildGrandstand(len, seed++);
         const yaw = frameYaw(f);
         // stand local +x points away from the road

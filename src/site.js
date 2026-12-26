@@ -56,10 +56,11 @@ export function buildSite({ track, clearOfBuildings, isPaved, inSightline, trees
   };
   const inReservedZone = (x, z) => {
     const my = -z;
-    // Keep Stankowski Athletic Field, Mel Carnahan Quad / Tiger Plaza lawn, & Quad North Planter pocket open
+    // Keep Stankowski Field, Mel Carnahan Quad / Tiger Plaza lawn, Quad North Planter, & Memorial Stadium / Rock M hillside open
     if (x > 42 && x < 193 && my > 40 && my < 224) return true;
     if (x > 64 && x < 198 && my > 248 && my < 436) return true;
     if (x > 88 && x < 112 && my > 794 && my < 818) return true;
+    if (x > -365 && x < -185 && my > -608 && my < -296) return true;
     return false;
   };
   const free = (cx, cz, f, along, deep, allowPaved = false) => {

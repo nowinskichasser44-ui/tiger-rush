@@ -43,7 +43,7 @@ class Face {
     const n = Math.max(1, Math.ceil((u1 - u0) / 3));
     for (let i = 0; i <= n; i++) {
       const [x, z] = this.point(u0 + ((u1 - u0) * i) / n, d);
-      if (this.kit.roadDist(x, z) < 1.9) return false;
+      if (this.kit.roadDist(x, z) < 2.2) return false;
     }
     return true;
   }
@@ -89,21 +89,23 @@ class Face {
   }
   /** Framed window with real depth. shape: 'arch' | 'pointed' | 'rect' | 'round'. */
   window(uc, y, w, h, { shape = 'rect', frame, glass, bars = 2, rows = 3, d = 0, t = 0.28 } = {}) {
+    // Prevent windows from overflowing narrow or corridor-carved wall facets (fixes floating '[' bracket artifacts)
+    if (w <= 0.4 || uc - w / 2 - t < 0.35 || uc + w / 2 + t > this.len - 0.35) return;
     const far = this.dist > 55, seg = far ? 4 : 7;
     if (far) { bars = Math.min(bars, 1); rows = Math.min(rows, 1); }
     const inner = outline(shape, w, h), outer = outline(shape, w + 2 * t, h + (shape === 'rect' ? 2 * t : t), -(shape === 'rect' || shape === 'round' ? t : 0));
-    this.put(glass, new THREE.ShapeGeometry(inner, seg), uc, y, d + 0.05);
+    this.put(glass, new THREE.ShapeGeometry(inner, seg), uc, y, d + 0.08);
     outer.holes.push(inner);
-    this.put(frame, new THREE.ExtrudeGeometry(outer, { depth: 0.24, bevelEnabled: false, curveSegments: seg }), uc, y, d);
+    this.put(frame, new THREE.ExtrudeGeometry(outer, { depth: 0.22, bevelEnabled: false, curveSegments: seg }), uc, y, d + 0.02);
     if (shape === 'round') return;
     const top = shape === 'arch' ? h - w * 0.12 : shape === 'pointed' ? h - w * 0.25 : h;
     for (let i = 1; i <= bars; i++) {
       const x = -w / 2 + (w * i) / (bars + 1);
       const drop = shape === 'rect' ? 0 : (Math.abs(x) / (w / 2)) ** 2 * w * 0.42;
-      this.box(frame, uc + x - 0.06, uc + x + 0.06, y, y + top - drop, d + 0.04, d + 0.16);
+      this.box(frame, uc + x - 0.06, uc + x + 0.06, y, y + top - drop, d + 0.06, d + 0.18);
     }
     const flat = shape === 'rect' ? h : h - w / 2;
-    for (let i = 1; i <= rows; i++) this.box(frame, uc - w / 2, uc + w / 2, y + (flat * i) / (rows + (shape === 'rect' ? 1 : 0)) - 0.06, y + (flat * i) / (rows + (shape === 'rect' ? 1 : 0)) + 0.06, d + 0.04, d + 0.15);
+    for (let i = 1; i <= rows; i++) this.box(frame, uc - w / 2, uc + w / 2, y + (flat * i) / (rows + (shape === 'rect' ? 1 : 0)) - 0.06, y + (flat * i) / (rows + (shape === 'rect' ? 1 : 0)) + 0.06, d + 0.06, d + 0.17);
   }
   spire(material, uc, y, d, r, h) {
     this.put(material, CONE4.clone().scale(r, h, r), uc, y + h / 2, d);
@@ -193,8 +195,20 @@ export function massingFor(name, cx, cy, trackZone) {
     return { kit: 'rothwell', facade: 'ashlar', height: 9.6, roof: { type: 'flat', eave: 9.6, h: 0, facade: 'ashlar', color: 'lead' } };
   }
   if (/Johnston Hall|Wolpers Hall/.test(name)) return { kit: 'johnston', facade: 'brick_tan', height: 15.6, roof: { type: 'hip', eave: 14.0, h: 4.6, facade: 'brick_tan', color: 'green' } };
-  if (/Agriculture Science|Agriculture Laboratory|Anheuser-Busch Natural Resources/.test(name)) {
+  if (/Agriculture Science/.test(name)) {
     return { kit: 'agriculture', facade: 'smooth_stone', height: 12.8, roof: { type: 'flat', eave: 12.8, h: 0, facade: 'smooth_stone', color: 'tar' } };
+  }
+  if (/Agriculture Laboratory/.test(name)) {
+    return { kit: 'agriculture', facade: 'smooth_stone', height: 10.2, roof: { type: 'flat', eave: 10.2, h: 0, facade: 'smooth_stone', color: 'tar' } };
+  }
+  if (/Anheuser-Busch Natural Resources/.test(name)) {
+    return { kit: 'agriculture', facade: 'smooth_stone', height: 13.8, roof: { type: 'flat', eave: 13.8, h: 0, facade: 'smooth_stone', color: 'tar' } };
+  }
+  if (/Journalism Tower/.test(name)) {
+    return { kit: 'redCampus', facade: 'brick_arched', height: 18.6, roof: { type: 'hip', eave: 16.4, h: 3.6, facade: 'brick_arched', color: 'slate' } };
+  }
+  if (/Walter Williams Hall/.test(name)) {
+    return { kit: 'redCampus', facade: 'brick_arched', height: 13.2, roof: { type: 'hip', eave: 11.4, h: 3.4, facade: 'brick_arched', color: 'slate' } };
   }
   if (/Black Culture Center/.test(name) || (!name && cx > 410 && cx < 452 && cy > 98 && cy < 148)) {
     return { kit: 'tigerPavilion', facade: 'ashlar', height: 5.8, roof: { type: 'hip', eave: 4.8, h: 2.5, facade: 'ashlar', color: 'tar' } };
@@ -800,14 +814,29 @@ const KITS = {
   },
 
   lowryAuditorium(k, faces, o) {
-    // 1020 Lowry St left building: smooth cream-tan windowless auditorium fly-tower cube
-    // fronted by a lower 1-story projecting horizontal stone fascia/canopy & dark recessed lobby glass.
+    // Lowry Hall (Lowry Mall west-central limestone hall): classical buff-stone facade with
+    // vertical limestone pilasters, horizontal cornice bands, recessed multi-pane upper windows,
+    // and a lower 1-story projecting stone canopy & dark glazed lobby entrance.
     const cream = k.solid(0xe3d7be), shade = k.solid(0xc2b497), dark = k.solid(0x22262b, { roughness: 0.5 }), glass = k.glass(0x202b34);
     const H = o.eave;
     for (const f of faces) {
       if (f.len < 6) continue;
-      f.box(cream, -0.2, f.len + 0.2, H - 0.35, H + 0.85, -0.3, 0.22);
-      const d = f.clear(0.5, f.len - 0.5, 3.0) ? 2.4 : f.clear(0.5, f.len - 0.5, 1.6) ? 1.1 : 0;
+      f.box(cream, -0.2, f.len + 0.2, H - 0.35, H + 0.85, -0.3, 0.28);
+      f.box(shade, 0, f.len, 4.75, 5.1, 0, 0.2);
+      f.box(shade, 0, f.len, H - 1.35, H - 1.05, 0, 0.22);
+      // Classical pilasters & upper recessed multi-pane windows so the upper facade reads richly (never a blank cube)
+      const nb = Math.max(1, Math.floor(f.len / 5.6));
+      const step = f.len / nb;
+      for (let i = 0; i < nb; i++) {
+        const uc = step * (i + 0.5);
+        const ww = Math.min(2.8, step * 0.54);
+        f.window(uc, 6.0, ww, Math.min(4.6, H - 7.8), { shape: 'rect', frame: cream, glass, bars: 2, rows: 2, t: 0.22 });
+      }
+      for (let i = 0; i <= nb; i++) {
+        const pu = Math.min(f.len - 0.45, Math.max(0.45, step * i));
+        f.box(cream, pu - 0.36, pu + 0.36, 4.9, H - 1.05, 0, 0.24);
+      }
+      const d = f.clear(0.5, f.len - 0.5, 3.0) ? 2.2 : f.clear(0.5, f.len - 0.5, 1.6) ? 1.05 : 0;
       if (d > 0) {
         // Projecting 1-story horizontal buff-stone canopy fascia + dark recessed glass entrance
         f.box(cream, -0.2, f.len + 0.2, 3.55, 4.55, 0, d);
@@ -1005,10 +1034,10 @@ const KITS = {
         f.box(k.shopGlass, uc - 0.5, uc + 0.5, 0.25, 2.8, 0.18, 0.22);
         f.sign(k.shopSigns, uc, 3.3, w * 0.86, 0.9, 0.22);
         remapV(k, Math.floor(r * SHOPS.length));
-        if (r > 0.25 && f.clear(uc - w / 2, uc + w / 2, 1.9)) {
+        if (r > 0.25 && f.clear(uc - w / 2, uc + w / 2, 2.3)) {
           const c = k.solid(colors[Math.floor(r * 97) % colors.length], { roughness: 0.9 });
           const hw = w / 2;
-          f.put(c, tris([-hw, 3.25, 0.2, -hw, 2.7, 1.6, hw, 2.7, 1.6, -hw, 3.25, 0.2, hw, 2.7, 1.6, hw, 3.25, 0.2, -hw, 2.7, 1.6, -hw, 2.4, 1.6, hw, 2.4, 1.6, -hw, 2.7, 1.6, hw, 2.4, 1.6, hw, 2.7, 1.6]), uc, 0, 0);
+          f.put(c, tris([-hw, 3.25, 0.2, -hw, 2.7, 1.45, hw, 2.7, 1.45, -hw, 3.25, 0.2, hw, 2.7, 1.45, hw, 3.25, 0.2, -hw, 2.7, 1.45, -hw, 2.4, 1.45, hw, 2.4, 1.45, -hw, 2.7, 1.45, hw, 2.4, 1.45, hw, 2.7, 1.45]), uc, 0, 0);
         }
       }
       // stepped centre parapet with a date-stone, and piers between the units
@@ -1023,16 +1052,31 @@ const KITS = {
   },
 
   modern(k, faces, o) {
-    const fin = k.solid(0xe9e5da), zinc = k.solid(0x50565c, { roughness: 0.45, metalness: 0.3 }), glass = k.glass(0x3a5a70);
+    const fin = k.solid(0xe9e5da), zinc = k.solid(0x50565c, { roughness: 0.45, metalness: 0.3 });
+    // Restrained architectural blue-grey atrium glazing (avoids blinding glowing monoliths at Dusk)
+    const atriumGlass = mat(`kitModernAtrium:${k.lit}`, () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x2e485c,
+        roughness: 0.22,
+        metalness: 0.25,
+        emissive: k.lit ? PALETTE.windowLit : 0x000000,
+        emissiveIntensity: k.lit ? 0.14 : 0
+      })
+    );
+    const hero = nearest(faces.filter((f) => f.len >= 34));
     for (const f of faces) {
       if (f.len < 10) continue;
-      for (let y = 3.4; y < o.eave - 1; y += 3.8) f.box(fin, 0, f.len, y, y + 0.18, 0, 0.7);
-      const uc = f.len * (0.25 + 0.5 * hash01(o.cx, f.ox)), w = 5.5;
-      if (uc > w && uc < f.len - w && f.clear(uc - w / 2, uc + w / 2, 2.6)) {
-        f.box(glass, uc - w / 2, uc + w / 2, 0, o.eave + 2.4, 0, 2);
-        for (const s of [-1, 0, 1]) f.box(zinc, uc + (s * w) / 2 - 0.15, uc + (s * w) / 2 + 0.15, 0, o.eave + 2.4, 1.9, 2.15);
-        for (let y = 3.8; y < o.eave + 2.4; y += 3.8) f.box(zinc, uc - w / 2, uc + w / 2, y - 0.12, y + 0.12, 1.9, 2.12);
-        f.box(zinc, uc - w / 2 - 0.3, uc + w / 2 + 0.3, o.eave + 2.4, o.eave + 2.8, -0.5, 2.4);
+      if (f.clear(0.4, f.len - 0.4, 0.9)) {
+        for (let y = 3.4; y < o.eave - 1; y += 3.8) f.box(fin, 0.2, f.len - 0.2, y, y + 0.18, 0, 0.58);
+      }
+      if (f !== hero) continue;
+      const uc = f.len * 0.5, w = 5.4;
+      if (uc > w && uc < f.len - w && f.clear(uc - w / 2, uc + w / 2, 2.2)) {
+        const bayH = o.eave + 0.85;
+        f.box(atriumGlass, uc - w / 2, uc + w / 2, 0, bayH, 0, 0.92);
+        for (const s of [-1, 0, 1]) f.box(zinc, uc + (s * w) / 2 - 0.16, uc + (s * w) / 2 + 0.16, 0, bayH, 0.84, 1.04);
+        for (let y = 3.8; y < bayH; y += 3.8) f.box(zinc, uc - w / 2, uc + w / 2, y - 0.12, y + 0.12, 0.84, 1.02);
+        f.box(zinc, uc - w / 2 - 0.26, uc + w / 2 + 0.26, bayH, bayH + 0.36, -0.3, 1.15);
       }
     }
   }

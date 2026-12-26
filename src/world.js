@@ -666,7 +666,18 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   group.add(buildSmokestacks([[-300, -780], [-283, -762]]));
   group.add(buildWaterTower(470, -640));
 
-  // Chain fence around Francis Quad lawn
+  // Chain fence around Francis Quad lawn — sample per-edge and drop posts near main road, Tiger Walk lead-in, or Columns
+  const leadPtsChain = track.leadFrames || [];
+  const keepChainPost = (x, z) => {
+    const nr = track.getNearestTrackFrame(x, z);
+    const halfW = Math.max(Math.abs(nr.frame.leftOffset), nr.frame.rightOffset);
+    if (nr.dist < halfW + 1.8) return false;
+    for (const lf of leadPtsChain) {
+      if (Math.hypot(lf.pos.x - x, lf.pos.z - z) < 7.6) return false;
+    }
+    if (x > 91 && x < 121 && z > -713 && z < -703) return false;
+    return true;
+  };
   for (const ring of quadLawnRings) {
     const pts = ring.map(([x, y]) => [x, -y]);
     const c = pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length], [0, 0]);
@@ -674,8 +685,7 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
       const dx = c[0] - x, dz = c[1] - z, L = Math.hypot(dx, dz) || 1;
       return [x + (dx / L) * 1.0, z + (dz / L) * 1.0];
     });
-    const kept = inset.filter(([x, z]) => track.getNearestTrackFrame(x, z).dist > 7.5);
-    if (kept.length > 3) group.add(buildChainFence(kept));
+    if (inset.length > 3) group.add(buildChainFence(inset, 3.2, keepChainPost));
   }
 
   let seed = 4242;
@@ -788,7 +798,7 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
     if (mx > -400 && mx < -150 && my > -620 && my < -305) continue;
     if (!plantable(mx, my)) continue;
     if (insideAny(pavedPolygons, mx, my)) continue;
-    if (track.getNearestTrackFrame(mx, -my).dist < 10.5) continue;
+    if (track.getNearestTrackFrame(mx, -my).dist < 11.2) continue;
     if (colliders.some((c) => mx > c.minX - 4 && mx < c.maxX + 4 && -my > c.minZ - 4 && -my < c.maxZ + 4)) continue;
     if (treePts.some((t) => Math.hypot(t.x - mx, t.z + my) < 7.5)) continue;
     if (inSightline(mx, -my)) continue;
@@ -806,7 +816,7 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
       const x = f.pos.x + f.right.x * off * side, z = f.pos.z + f.right.z * off * side;
       const my = -z;
       if (x > 72 && x < 140 && my > 625 && my < 790) continue;
-      if (track.getNearestTrackFrame(x, z).dist < edge + 4.5) continue;
+      if (track.getNearestTrackFrame(x, z).dist < edge + 4.8) continue;
       if (!plantable(x, my) || insideAny(pavedPolygons, x, my)) continue;
       if (colliders.some((c) => x > c.minX - 4 && x < c.maxX + 4 && z > c.minZ - 4 && z < c.maxZ + 4)) continue;
       if (treePts.some((t) => Math.hypot(t.x - x, t.z - z) < 7)) continue;
@@ -826,8 +836,8 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
         if (Math.abs(my - 708) < 10) continue; // keep immediate East/West flanks of The Columns open (A1/A3)
         const mx = sideX + (hash01(sideX, idx, 3) - 0.5) * 1.6;
         const wz = -my;
-        if (track.getNearestTrackFrame(mx, wz).dist < 9.4) continue;
-        if (track.leadFrames?.some((lf) => Math.hypot(lf.pos.x - mx, lf.pos.z - wz) < 8.2)) continue;
+        if (track.getNearestTrackFrame(mx, wz).dist < 10.6) continue;
+        if (track.leadFrames?.some((lf) => Math.hypot(lf.pos.x - mx, lf.pos.z - wz) < 8.6)) continue;
         if (colliders.some((c) => mx > c.minX - 3.2 && mx < c.maxX + 3.2 && wz > c.minZ - 3.2 && wz < c.maxZ + 3.2)) continue;
         if (treePts.some((t) => Math.hypot(t.x - mx, t.z - wz) < 6.5)) continue;
         treePts.push({ x: mx, z: wz, s: 1.55 + hash01(idx, sideX, 9) * 0.38, noRedbud: true });
@@ -838,7 +848,7 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
       for (let my = 632, idx = 0; my <= 776; my += 12.0, idx++) {
         const mx = outerX + (hash01(outerX, idx, 11) - 0.5) * 2.0;
         const wz = -my;
-        if (track.getNearestTrackFrame(mx, wz).dist < 9.6) continue;
+        if (track.getNearestTrackFrame(mx, wz).dist < 10.8) continue;
         if (colliders.some((c) => mx > c.minX - 3.6 && mx < c.maxX + 3.6 && wz > c.minZ - 3.6 && wz < c.maxZ + 3.6)) continue;
         if (treePts.some((t) => Math.hypot(t.x - mx, t.z - wz) < 6.8)) continue;
         treePts.push({ x: mx, z: wz, s: 1.52 + hash01(idx, outerX, 15) * 0.4, noRedbud: true });

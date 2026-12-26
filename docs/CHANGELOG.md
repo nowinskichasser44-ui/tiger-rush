@@ -2,6 +2,30 @@
 
 ---
 
+## v0.6.7 全赛道巡检与 3D 建模专项修复
+
+> 基线：v0.6.6（commit `e00b8f2`）。通过自动驾驶完整跑遍 6 条赛道、采集 59 张第三人称巡检截图并结合程序化几何重叠/穿墙扫描，集中定位并修复以下 8 类建模与场景穿模问题：
+
+### 修复清单
+1. **建筑与商铺切穿赛道挡板墙**（`src/track.js`、`src/architecture.js`）：将走廊建筑退距 `CORRIDOR_MARGIN` 由 `1.55 m` 扩宽至 `2.25 m`（引道退距扩至 `LEAD_HALF + 2.2 m`），同步收紧立面凸起检测 `Face.clear` 至 `2.2 m`（商铺遮阳篷 `2.3 m`），修复 `Rothwell Gym`、`MU Student Center`、`Swallow Hall`、`Memorial Union South`、`Downtown` 街区商铺切入赛道挡板的问题。
+2. **裁切立面悬浮 `[` 窗框残影**（`src/architecture.js`）：为 `Face.window()` 增加立面两端安全边距校验（超出 `[0.35, len - 0.35]` 时跳过）并微调窗框与玻璃外移深度，彻底消除 `Rothwell Gym`（Rec 东侧）等走廊裁切斜面上残留的半截悬浮黑窗框与深度闪烁。
+3. **医院区刺眼独立白色玻璃塔林**（`src/architecture.js`）：重构 `KITS.modern`，将每面墙伸出 2 m 且在黄昏过亮发光的独立玻璃楼梯塔收敛为每栋大型建筑至多 1 处克制的浅进深蓝灰玻璃中庭（`d = 0.92 m`、`emissiveIntensity = 0.14`），显著改善 Grand Tour 医院路沿线建筑一致性。
+4. **Lowry Hall 空白无窗方盒**（`src/architecture.js`）：为 `KITS.lowryAuditorium` 补齐古典石灰岩壁柱、水平腰线与上层多格暗色窗，消除 `lowry` 与 `grand` 中心视角的大块空白米色体块感。
+5. **Rock M 山坡埋入咖啡桌伞 & 空白黄色方块门柱**（`src/site.js`、`src/props.js`）：将 Memorial Stadium 与 Rock M 北坡范围纳入 `inReservedZone` 禁放区，消除埋入绿色山坡的露天咖啡桌伞；将 Rock M 起跳口两根单色黄方柱升级为黑金条纹底座 + 发光菱形信标顶冠的起跳门柱。
+6. **Francis Quad 铁链矮栏跨缝直连与引道长斜线**（`src/props.js`、`src/world.js`、`src/track.js`）：`buildChainFence` 改为按连续有效边分段生成且自动避让主赛道、Tiger Walk 引道与石柱台基，不再跨缺口直连拉线；引道末端合龙阈值由 `14 m` 收紧至 `6.5 m`。
+7. **重叠建筑屋顶共面 Z-fighting**（`src/architecture.js`）：为存在局部轮廓重叠的建筑赋予差异化真实标高（`Agriculture Science` 12.8 m / `Agriculture Laboratory` 10.2 m / `Anheuser-Busch` 13.8 m；`Journalism Tower` 18.6 m / `Walter Williams Hall` 13.2 m），消除屋顶共面闪烁。
+8. **树木与看台贴墙退距**（`src/world.js`、`src/brand.js`）：增大 Francis Quad 树列与看台相对赛道边缘的退距（看台 `edge + 4.8 m`），防止树干或看台背板压入赛道挡板。
+
+### 回归验收
+- 6 赛道重跑复拍 59 张截图并逐一对比确认全部修复点达标，控制台 0 错误。
+- `npm run test:i18n`：PASS（8 语言 · 174 键 + 6 赛道）
+- `npm run test:corridor -- all`：6/6 PASS（0 阻挡）
+- `npm run test:drive -- all`：6/6 PASS（圈速与 v0.6.6 完全一致，零手感变动）
+- `npm run test:walls -- all 3`：6/6 PASS（0 穿墙、0 卡死）
+- `node tools/playthrough.cjs`：desktop PASS · phone PASS
+
+---
+
 ## v0.6.6 动画表现、开场镜头与校园视觉升级
 
 > 基线：v0.6.5（commit `5f3c5fa`）。目标：在完全保留既有物理手感、碰撞体、检查点、赛道宽度、AI 平衡、6 条赛道、8 国语言与移动端适配的前提下，系统性提升开场镜头仪式感、赛车/老虎车手动态、漂移氮气视觉反馈与校园场景生命力。

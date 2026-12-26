@@ -20,7 +20,7 @@ export const CURB_W = 0.45;
 const CURB_H = 0.18;
 const FRAME_SPACING = 2.0;
 const CORNER_BUFFER_EXTRA = 3.0; // +3 m outer runoff on sharp asphalt city corners
-const CORRIDOR_MARGIN = CURB_W + WALL_GAP + 0.75; // curb + wall line + wall thickness + clearance
+const CORRIDOR_MARGIN = CURB_W + WALL_GAP + 1.45; // curb + wall line + wall thickness + clean building setback
 export const LEAD_HALF = 6.0; // lap-1 lead-in (Tiger Walk) half width
 
 function makeFrames(points2D, closed) {
@@ -348,7 +348,7 @@ function buildCorridorQuads(frames, closed, leadFrames) {
 
   if (leadFrames && leadFrames.length >= 2) {
     for (let i = 0; i < leadFrames.length - 1; i++) {
-      addQuad(leadFrames[i], leadFrames[i + 1], -(LEAD_HALF + 1.6), LEAD_HALF + 1.6, -(LEAD_HALF + 1.6), LEAD_HALF + 1.6);
+      addQuad(leadFrames[i], leadFrames[i + 1], -(LEAD_HALF + 2.2), LEAD_HALF + 2.2, -(LEAD_HALF + 2.2), LEAD_HALF + 2.2);
     }
   }
 
@@ -660,7 +660,7 @@ export function buildTrack(scene, data, { isNight = false } = {}) {
     const solid = wallLines.filter((L) => !L.gate && !L.lead).flatMap((L) => L.pts);
     for (const L of wallLines.filter((l) => l.lead)) {
       const end = L.pts[L.pts.length - 1];
-      let near = null, best = 14;
+      let near = null, best = 6.5;
       for (const q of solid) {
         const d = Math.hypot(q.x - end.x, q.z - end.z);
         if (d < best && lf.every((f) => Math.hypot(f.pos.x - q.x, f.pos.z - q.z) > LEAD_HALF - 0.6)) { best = d; near = q; }

@@ -284,16 +284,32 @@ export function buildLampposts(points, preset = 'afternoon') {
 }
 
 
-/** Knee-high posts with a sagging chain between them, along a ring of [x,z] points. */
-export function buildChainFence(ringXZ, spacing = 3.2) {
-  const pts = [];
+/** Knee-high posts with a sagging chain between them along perimeter edges; never bridges across deleted gaps. */
+export function buildChainFence(ringXZ, spacing = 3.2, keepPoint = null) {
+  const runs = [];
+  let cur = [];
+  const flush = () => {
+    if (cur.length >= 2) runs.push(cur);
+    cur = [];
+  };
   for (let i = 0; i < ringXZ.length - 1; i++) {
     const [ax, az] = ringXZ[i];
     const [bx, bz] = ringXZ[i + 1];
     const len = Math.hypot(bx - ax, bz - az);
     const n = Math.max(1, Math.round(len / spacing));
-    for (let k = 0; k < n; k++) pts.push({ x: ax + ((bx - ax) * k) / n, z: az + ((bz - az) * k) / n });
+    for (let k = 0; k < n; k++) {
+      const x = ax + ((bx - ax) * k) / n;
+      const z = az + ((bz - az) * k) / n;
+      if (keepPoint && !keepPoint(x, z)) {
+        flush();
+      } else {
+        cur.push({ x, z });
+      }
+    }
   }
+  flush();
+
+  const pts = runs.flat();
   const g = new THREE.Group();
   const postGeo = new THREE.CylinderGeometry(0.06, 0.07, 0.75, 5);
   postGeo.translate(0, 0.375, 0);
@@ -307,17 +323,21 @@ export function buildChainFence(ringXZ, spacing = 3.2) {
     g.add(posts);
   }
   const seg = [];
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[i];
-    const b = pts[(i + 1) % pts.length];
-    if (Math.hypot(b.x - a.x, b.z - a.z) > spacing * 2) continue;
-    const mx = (a.x + b.x) / 2;
-    const mz = (a.z + b.z) / 2;
-    seg.push(a.x, 0.68, a.z, mx, 0.5, mz, mx, 0.5, mz, b.x, 0.68, b.z);
+  for (const run of runs) {
+    for (let i = 0; i < run.length - 1; i++) {
+      const a = run[i];
+      const b = run[i + 1];
+      if (Math.hypot(b.x - a.x, b.z - a.z) > spacing * 1.55) continue;
+      const mx = (a.x + b.x) / 2;
+      const mz = (a.z + b.z) / 2;
+      seg.push(a.x, 0.68, a.z, mx, 0.5, mz, mx, 0.5, mz, b.x, 0.68, b.z);
+    }
   }
-  const lg = new THREE.BufferGeometry();
-  lg.setAttribute('position', new THREE.Float32BufferAttribute(seg, 3));
-  g.add(new THREE.LineSegments(lg, mat('chainLine', () => new THREE.LineBasicMaterial({ color: PALETTE.ironBlack }))));
+  if (seg.length) {
+    const lg = new THREE.BufferGeometry();
+    lg.setAttribute('position', new THREE.Float32BufferAttribute(seg, 3));
+    g.add(new THREE.LineSegments(lg, mat('chainLine', () => new THREE.LineBasicMaterial({ color: PALETTE.ironBlack }))));
+  }
   return g;
 }
 
@@ -1243,13 +1263,34 @@ export function buildMemorialStadium(stadiumBBox, track, preset = 'afternoon', s
     g.add(footCurb);
   }
 
-  // Gold launch pylons framing the Rock M take-off crest (strictly outside corridor at ±7.4 m)
+  // Athletic Mizzou Black & Gold launch gate pylons framing the Rock M take-off crest
+  const beaconMat = mat(`rockMBeacon:${isLit}`, () =>
+    new THREE.MeshStandardMaterial({
+      color: PALETTE.goldBright,
+      emissive: PALETTE.gold,
+      emissiveIntensity: isLit ? 1.5 : 0.65,
+      roughness: 0.25
+    })
+  );
   for (const s of [-1, 1]) {
-    const px = fx + s * chuteHalf;
-    if (track.isBoxClearOfCorridor(px, launchZ, 1.2, 1.2, 0.6)) {
-      const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.95, 4.4, 0.95), gold);
-      pylon.position.set(px, 2.2, launchZ);
-      g.add(pylon);
+    const px = fx + s * (chuteHalf + 0.15);
+    if (track.isBoxClearOfCorridor(px, launchZ, 1.3, 1.3, 0.5)) {
+      const pg = new THREE.Group();
+      pg.position.set(px, 0, launchZ);
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.8, 1.15), darkConcrete);
+      plinth.position.y = 0.4;
+      const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.82, 3.2, 0.82), black);
+      shaft.position.y = 2.4;
+      const band1 = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.42, 0.88), gold);
+      band1.position.y = 1.65;
+      const band2 = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.42, 0.88), gold);
+      band2.position.y = 2.85;
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.26, 1.06), gold);
+      cap.position.y = 4.1;
+      const crown = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), beaconMat);
+      crown.position.y = 4.6;
+      pg.add(plinth, shaft, band1, band2, cap, crown);
+      g.add(pg);
     }
   }
 
