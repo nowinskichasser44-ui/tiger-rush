@@ -48,7 +48,8 @@ import {
   buildTigerPlazaFountain,
   buildStadiumChampionsComplex,
   buildSwallowTower,
-  buildTwinSpireFacade
+  buildTwinSpireFacade,
+  buildLafferreHall
 } from './props.js';
 import { createBuildingBuckets, addBuilding, hash01 } from './buildings.js';
 import { createArchitecture, massingFor } from './architecture.js';
@@ -380,6 +381,7 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
     jesse: null,
     swallow: null,
     quadTwinSpire: null,
+    lafferre: null,
     mizzouRec: null,
     ellis: null,
     muTower: null,
@@ -433,6 +435,7 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
       if (name === 'Jesse Hall') landmarks.jesse = { b, height };
       if (name === 'Swallow Hall') landmarks.swallow = { b, height };
       if (name === 'Residence on Francis Quad') landmarks.quadTwinSpire = { b, height };
+      if (name === 'Lafferre Hall') landmarks.lafferre = { b, height };
       if (name === 'Student Recreation Center') landmarks.mizzouRec = { b, height };
       if (name === 'Ellis Library') landmarks.ellis = { b, height };
       if (name === 'Memorial Union Tower') landmarks.muTower = { b, height };
@@ -462,7 +465,20 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
         /hospital|medical|clinical|patient|health|veterans|truman/i.test(name) ||
         inHospitalZone(bcx, bcy) ||
         (!name && bcx < 60 && bcy < -230);
-      const clippedPolys = carveBuildingCorridor(rings, b, corridorQuads);
+      // Historic Lafferre Hall (Engineering East) front wing [37.2..58.5, 671..718] is built procedurally
+      // in props.js (buildLafferreHall); carve out only that front wing so the rear engineering annex
+      // and South wing keep their real OSM footprints and collisions.
+      let basePolys = [rings];
+      if (name === 'Lafferre Hall') {
+        try {
+          const cutBox = [[[37.2, 671.0], [58.5, 671.0], [58.5, 718.0], [37.2, 718.0], [37.2, 671.0]]];
+          const diff = polygonClipping.difference(rings, cutBox);
+          basePolys = (diff || []).filter((poly) => poly.length && poly[0].length >= 4 && ringArea(poly[0]) >= MIN_CLIPPED_AREA_M2);
+        } catch {
+          basePolys = [rings];
+        }
+      }
+      const clippedPolys = basePolys.flatMap((poly) => carveBuildingCorridor(poly, computeBBox(poly[0]), corridorQuads));
 
       for (const polyRings of clippedPolys) {
         if (!polyRings?.length || polyRings[0].length < 4) continue;
@@ -550,6 +566,13 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   if (landmarks.quadTwinSpire) {
     const ts = buildTwinSpireFacade(landmarks.quadTwinSpire.b, track, isNight);
     if (ts) group.add(ts);
+  }
+  if (landmarks.lafferre) {
+    const lf = buildLafferreHall(track, isNight);
+    if (lf) {
+      group.add(lf);
+      addBoxCollider('Lafferre Hall', 45.7, -694.2, 21.8, 9.2, -0.034);
+    }
   }
 
   if (bbox.minX <= 120 && bbox.maxX >= 92 && bbox.minY <= 720 && bbox.maxY >= 695) {

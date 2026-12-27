@@ -32,7 +32,7 @@ async function run(browser, name) {
   await shot('2select');
   await hit('.track-card >> nth=0');
   await p.waitForFunction(() => window.__tr?.sim?.state.trackId === 'rec' && !document.querySelector('#screen-select:not(.hidden)'), null, { timeout: 90000 }).catch(() => step(false, 'track did not start'));
-  step(await S(() => __tr.rivals.length === 2 && __tr.difficulty === 'normal'), 'two rivals on Normal');
+  step(await S(() => __tr.rivals.length === 5 && __tr.difficulty === 'normal'), 'five rivals on Normal');
   await p.waitForTimeout(600);
   await shot('3grid');
   await S(() => { __tr.sim.state.countdown = 0.01; });
@@ -77,7 +77,7 @@ async function run(browser, name) {
   await p.waitForSelector('#finish-overlay:not(.hidden)', { state: 'visible', timeout: 20000 }).catch(() => step(false, 'finish screen'));
   await p.waitForTimeout(700);
   await shot('8finish');
-  step((await S(() => document.querySelector('#finish-ranking')?.children.length)) === 3, 'ranking lists three racers');
+  step((await S(() => document.querySelector('#finish-ranking')?.children.length)) === 6, 'ranking lists six racers');
   await hit('#btn-back-menu');
   await p.waitForSelector('.track-card', { state: 'visible', timeout: 30000 }).catch(() => step(false, 'back to track select'));
   await ctx.close();

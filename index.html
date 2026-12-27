@@ -92,10 +92,10 @@
     </section>
 
     <!-- ===== How to play ===== -->
-    <div id="modal-howto" class="modal hidden" role="dialog" aria-modal="true">
+    <div id="modal-howto" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="howto-title" aria-hidden="true">
       <div class="modal-panel howto-panel">
         <header class="modal-head">
-          <h2 data-i18n="how.title">How to Play</h2>
+          <h2 id="howto-title" data-i18n="how.title">How to Play</h2>
           <button class="btn-x" type="button" data-close data-i18n-aria="ui.close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" /></svg></button>
         </header>
         <nav class="tabs" id="howto-tabs">
@@ -182,10 +182,10 @@
     </div>
 
     <!-- ===== Settings ===== -->
-    <div id="modal-settings" class="modal hidden" role="dialog" aria-modal="true">
+    <div id="modal-settings" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title" aria-hidden="true">
       <div class="modal-panel settings-panel">
         <header class="modal-head">
-          <h2 data-i18n="settings.title">Settings</h2>
+          <h2 id="settings-title" data-i18n="settings.title">Settings</h2>
           <button class="btn-x" type="button" data-close data-i18n-aria="ui.close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" /></svg></button>
         </header>
         <div class="settings-body">
@@ -195,7 +195,7 @@
             <label class="set-row"><span data-i18n="settings.music"></span><input type="range" min="0" max="100" data-set="music" /></label>
             <label class="set-row"><span data-i18n="settings.sfx"></span><input type="range" min="0" max="100" data-set="sfx" /></label>
             <label class="set-row"><span data-i18n="settings.ambience"></span><input type="range" min="0" max="100" data-set="ambience" /></label>
-            <div class="set-row"><span data-i18n="settings.mute"></span><button type="button" class="toggle" data-toggle="muted"></button></div>
+            <div class="set-row"><span id="lbl-muted" data-i18n="settings.mute"></span><button type="button" class="toggle" data-toggle="muted" role="switch" aria-checked="false" aria-labelledby="lbl-muted"></button></div>
           </section>
           <section class="set-group">
             <h3 data-i18n="settings.graphics"></h3>
@@ -207,12 +207,12 @@
                 <button type="button" data-v="low" data-i18n="q.low"></button>
               </div>
             </div>
-            <div class="set-row"><span data-i18n="settings.reducedMotion"></span><button type="button" class="toggle" data-toggle="reducedMotion"></button></div>
+            <div class="set-row"><span id="lbl-reduced-motion" data-i18n="settings.reducedMotion"></span><button type="button" class="toggle" data-toggle="reducedMotion" role="switch" aria-checked="false" aria-labelledby="lbl-reduced-motion"></button></div>
             <div class="set-row"><span data-i18n="ui.language"></span><select id="set-lang" class="set-select"></select></div>
           </section>
           <section class="set-group">
             <h3 data-i18n="settings.controls"></h3>
-            <div class="set-row"><span data-i18n="settings.autoAccel"></span><button type="button" class="toggle" data-toggle="autoAccel"></button></div>
+            <div class="set-row"><span id="lbl-auto-accel" data-i18n="settings.autoAccel"></span><button type="button" class="toggle" data-toggle="autoAccel" role="switch" aria-checked="false" aria-labelledby="lbl-auto-accel"></button></div>
             <div class="set-row"><span data-i18n="settings.touchSize"></span>
               <div class="seg" data-seg="touchSize">
                 <button type="button" data-v="s" data-i18n="size.s"></button>
@@ -230,10 +230,10 @@
     </div>
 
     <!-- ===== Pause ===== -->
-    <div id="modal-pause" class="modal pause-modal hidden" role="dialog" aria-modal="true">
+    <div id="modal-pause" class="modal pause-modal hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title" aria-hidden="true">
       <div class="modal-panel pause-panel">
         <div class="kicker-gold" id="pause-track"></div>
-        <h2 class="pause-title" data-i18n="pause.title">Paused</h2>
+        <h2 id="pause-title" class="pause-title" data-i18n="pause.title">Paused</h2>
         <div class="pause-actions">
           <button id="btn-resume" class="btn-gold" type="button" data-i18n="ui.resume"></button>
           <button id="btn-pause-restart" class="btn-ghost" type="button" data-i18n="ui.restart"></button>
@@ -254,7 +254,7 @@
       <div class="lap-row">
         <span id="hud-lap-label" class="label"></span>
         <span id="hud-lap" class="lap-value">1 <small>/ 3</small></span>
-        <span id="hud-pos" class="pos-value hidden"><em data-i18n="hud.pos"></em><b>1</b><small>/3</small></span>
+        <span id="hud-pos" class="pos-value hidden"><em data-i18n="hud.pos"></em><b>1</b><small>/6</small></span>
       </div>
       <div class="time-grid">
         <div class="time-item">

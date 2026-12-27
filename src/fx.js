@@ -8,10 +8,10 @@ import { PALETTE } from './style.js';
  * three draw calls.
  */
 
-const TIER_COLORS = [PALETTE.sparkIdle, PALETTE.sparkBlue, PALETTE.sparkOrange, PALETTE.sparkPink].map((h) => new THREE.Color(h));
-const TIER_CSS = ['', '#38bdf8', '#fb923c', '#ff6bd5'];
+const TIER_COLORS = [PALETTE.sparkIdle, PALETTE.sparkBlue, PALETTE.flameYellow, PALETTE.flamePurple].map((h) => new THREE.Color(h));
+const TIER_CSS = ['', '#38bdf8', '#ffd62e', '#b34dff'];
 const WALL_SPARK = new THREE.Color(0xffd36b);
-const GOLD = new THREE.Color(0xf1b82d);
+const GOLD = new THREE.Color(PALETTE.flameNitro);
 const NITRO_CORE = new THREE.Color(0xfff1c1);
 const GRASS_TUFT = new THREE.Color(0x5fa242);
 const DIRT_TUFT = new THREE.Color(0x7d6546);
@@ -297,10 +297,11 @@ export function createKartFx(scene, { lowEnd = false, particleScale = 1.0, overl
       } else skids.lift(side < 0 ? 0 : 1);
     }
 
-    // --- nitro / boost twin-pipe exhaust trail (strictly off during normal driving)
+    // --- nitro / boost twin-pipe exhaust trail (strictly bound to real boost tier / manual nitro)
     if (s.isBoosting) {
       nitroAcc += dt * (lowEnd ? 34 : 68) * pScale;
-      const col = s.manualNitro ? GOLD : TIER_COLORS[1];
+      const activeTier = s.miniTurboTimer > 0 ? s.miniTurboTier : 0;
+      const col = activeTier > 0 ? TIER_COLORS[activeTier] : GOLD;
       while (nitroAcc >= 1) {
         nitroAcc -= 1;
         const pipeSide = Math.random() < 0.5 ? -0.22 : 0.22;

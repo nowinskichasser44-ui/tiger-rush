@@ -313,7 +313,10 @@ async function init() {
       if (screen === 'race') togglePause();
       else if (screen === 'select') showTitle();
     },
-    onPause: togglePause,
+    onPause() {
+      if (ui.closeTopModal()) return;
+      togglePause();
+    },
     onEnter(e) {
       if (screen === 'title' && !ui.modalOpen && !['btn-howto', 'btn-settings'].includes(document.activeElement?.id)) {
         e.preventDefault();

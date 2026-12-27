@@ -219,6 +219,10 @@ export function massingFor(name, cx, cy, trackZone) {
   if (/Swallow Hall/.test(name)) {
     return { kit: 'swallow', facade: 'brick_arched', height: 13.6, roof: { type: 'hip', eave: 10.6, h: 4.2, facade: 'brick_arched', color: 'slate' } };
   }
+  if (/Lafferre Hall/.test(name)) {
+    // Rear engineering annex & south wing behind the custom historic Engineering East facade
+    return { kit: 'auto', facade: 'red_brick', height: 11.2, roof: { type: 'flat', eave: 11.2, h: 0, facade: 'red_brick', color: 'tar' } };
+  }
   if (/Residence on Francis Quad/.test(name)) {
     return { kit: 'redCampus', facade: 'brick_arched', height: 14.2, roof: { type: 'hip', eave: 12.2, h: 3.8, facade: 'brick_arched', color: 'slate' } };
   }

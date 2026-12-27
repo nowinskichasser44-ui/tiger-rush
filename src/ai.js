@@ -1,14 +1,15 @@
 import { localNearest } from './game/progress.js';
-import { STEER_RATE, CAR_RADIUS, BASE_MAX_SPEED } from './car.js';
+import { STEER_RATE, CAR_RADIUS, BASE_MAX_SPEED, DRIFT_T1, DRIFT_T2, DRIFT_T3 } from './car.js';
 
 /*
- * Rival AI (v0.6). Rivals drive the same kart physics as the player through the same input
- * object (analog steer, throttle, brake, drift, nitro); nothing is scripted onto the track.
+ * Rival AI (v0.6.8). Rivals drive the exact same kart physics, drift thresholds, and nitro rules
+ * as the player through the same input object (analog steer, throttle, brake, drift, nitro).
  *
  *   racing line  — centreline pulled toward the inside of corners, smoothed, kept inside the walls
  *   speed plan   — corner speed from the kart's real yaw-rate limit, braking pass backwards
- *   driver       — pure-pursuit steering, drift through long corners for mini-turbos, nitro on
- *                  straights, plus the difficulty's manners toward the player (avoid / bump / block / ram)
+ *   driver       — pure-pursuit steering, multi-kart pack avoidance & lane selection, corner-arc
+ *                  tiered drift planning (Blue T1 / Yellow-Gold T2 / Purple-Violet T3), and
+ *                  post-corner straightaway / traffic-aware nitro strategy.
  */
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -111,32 +112,133 @@ export function createAIDriver(car, track, line, cfg, rc, seed = 1) {
   const top = BASE_MAX_SPEED * rc.speedMul;
   const plan = speedPlan(line, rc.cornerK, top + 6);
   const F = track.frames;
-  const n = F.length;
   const leadPts = (track.leadIn2D || []).map(([x, y]) => ({ x, z: -y }));
   const input = { forward: false, backward: false, left: false, right: false, steer: 0, drift: false, nitro: false };
+  const laneBias = rc.laneBias ?? 0;
+  const driftBias = rc.driftBias ?? 1;
+  const nitroBias = rc.nitroBias ?? 1;
+  const tierGoal = cfg.tierGoal ?? 1;
+  const nitroMin = cfg.nitroMin ?? 32;
+
   const s = {
     hint: null,
     wobblePhase: r() * 10,
-    mood: null, // { kind: 'bump'|'ram', t, side }
+    mood: null, // { kind: 'bump'|'ram', t }
     cooldown: 4 + r() * 4,
     mistakeT: 0,
-    nitroStraight: -1,
+    nitroGate: -1,
+    nitroOn: false,
+    postTurboWindow: 0,
+    wasDrifting: false,
     driftPlanned: false,
-    lastCornerStart: -1,
+    driftDir: 0,
+    cornerTargetTier: 1,
+    cornerDecided: false,
+    exitHoldT: 0,
+    driftCooldown: 0,
+    passSide: null,
+    passT: 0,
     stuckT: 0,
-    reverseT: 0
+    reverseT: 0,
+    reverseSteer: 1
   };
 
-  function cornerAhead(i0, frames) {
-    // total heading change over the next `frames` frames on the line
+  /** Measure corner arc ahead in metres (spacing-independent, safe on open point-to-point tracks). */
+  function scanAhead(i0, distM) {
+    const steps = Math.max(1, Math.round(distM / line.spacing));
     let sum = 0;
-    let sgn = 0;
-    for (let k = 0; k < frames; k++) {
+    let absSum = 0;
+    let peakK = 0;
+    let domSign = 0;
+    let sameArcM = 0;
+    let reversed = false;
+    for (let k = 0; k < steps; k++) {
+      if (!line.closed && i0 + k >= line.n) break;
       const kk = line.kap[line.idx(i0 + k)];
+      const ak = Math.abs(kk);
       sum += kk * line.spacing;
-      sgn += kk;
+      absSum += ak * line.spacing;
+      if (ak > peakK) peakK = ak;
+      if (domSign === 0 && ak > 0.011) domSign = Math.sign(kk);
+      if (domSign !== 0 && !reversed) {
+        if (kk * domSign < -0.014) reversed = true;
+        else sameArcM += line.spacing;
+      }
     }
-    return { turn: Math.abs(sum), dir: Math.sign(sgn) };
+    const dir = Math.abs(sum) > 0.04 ? Math.sign(sum) : domSign;
+    return { turn: Math.abs(sum), absTurn: absSum, dir, peakK, sameArcM };
+  }
+
+  /** Pick the clearest lateral lane across [lo, hi] avoiding all slower karts ahead in a 6-kart pack. */
+  function choosePackLane(desiredLat, myLat, lo, hi, fr, speed, others) {
+    const blocks = [];
+    let sidePush = 0;
+    let closestAheadSpeed = Infinity;
+    let aheadInLane = false;
+
+    for (const o of others) {
+      const dx = o.position.x - car.state.position.x;
+      const dz = o.position.z - car.state.position.z;
+      const along = dx * fr.tangent.x + dz * fr.tangent.z;
+      const oLat = myLat + dx * fr.right.x + dz * fr.right.z;
+
+      // Side-by-side separation so 5 AI don't clump or sandwich each other into walls
+      if (Math.abs(along) <= 3.6) {
+        const gap = myLat - oLat;
+        if (Math.abs(gap) < 3.4) {
+          const dir = gap === 0 ? (laneBias >= 0 ? 1 : -1) : Math.sign(gap);
+          sidePush += dir * (3.4 - Math.abs(gap)) * 0.65;
+        }
+        continue;
+      }
+      if (along < 1.2 || along > 16 + Math.max(0, speed - o.speed) * 0.65) continue;
+      if (o.speed > speed + 2.2) continue;
+
+      const margin = along < 7 ? 2.8 : 2.55;
+      blocks.push([oLat - margin, oLat + margin, o.speed, along]);
+      if (Math.abs(oLat - desiredLat) < margin) {
+        aheadInLane = true;
+        if (o.speed < closestAheadSpeed) closestAheadSpeed = o.speed;
+      }
+    }
+
+    let lat = desiredLat + sidePush;
+    let capSpeed = Infinity;
+    let trafficOpportunity = false;
+
+    if (aheadInLane && blocks.length) {
+      // Sample candidate lanes across [lo, hi] and pick the closest completely free lane
+      let bestLat = null;
+      let bestScore = Infinity;
+      const samples = 9;
+      for (let idx = 0; idx < samples; idx++) {
+        const cand = lo + ((hi - lo) * idx) / (samples - 1);
+        let blocked = false;
+        let minClear = 99;
+        for (const [bLo, bHi] of blocks) {
+          if (cand > bLo && cand < bHi) { blocked = true; break; }
+          minClear = Math.min(minClear, cand <= bLo ? bLo - cand : cand - bHi);
+        }
+        if (blocked) continue;
+        // Prefer keeping previous passing side smoothly to avoid zig-zagging
+        const sideBonus = s.passT > 0 && s.passSide && Math.sign(cand - myLat) === s.passSide ? -0.9 : 0;
+        const score = Math.abs(cand - desiredLat) - Math.min(1.4, minClear * 0.35) + sideBonus;
+        if (score < bestScore) {
+          bestScore = score;
+          bestLat = cand;
+        }
+      }
+      if (bestLat !== null) {
+        lat = bestLat;
+        s.passSide = Math.sign(bestLat - myLat) || s.passSide || 1;
+        s.passT = 0.65;
+        trafficOpportunity = closestAheadSpeed < speed - 1.5;
+      } else {
+        // Completely boxed in across road width: match pack pace briefly until gap opens
+        capSpeed = Math.max(10, closestAheadSpeed + 0.5);
+      }
+    }
+    return { lat, capSpeed, trafficOpportunity };
   }
 
   function update(dt, ctx) {
@@ -145,42 +247,64 @@ export function createAIDriver(car, track, line, cfg, rc, seed = 1) {
     const speed = st.speed;
     for (const k in input) input[k] = k === 'steer' ? 0 : false;
     s.cooldown -= dt;
+    s.passT = Math.max(0, s.passT - dt);
+    s.driftCooldown = Math.max(0, s.driftCooldown - dt);
+    s.postTurboWindow = Math.max(0, s.postTurboWindow - dt);
+
     if (ctx.parked) {
       input.backward = speed > 1; // finished a point-to-point run: stop past the line
       return input;
     }
 
-    // stuck recovery (pinned against a wall or another kart)
+    // Track real mini-turbo release so AI knows when to chain straightaway nitro right after
+    if (s.wasDrifting && !st.isDrifting && st.miniTurboTier >= 2) {
+      s.postTurboWindow = 3.2;
+    }
+    s.wasDrifting = st.isDrifting;
+
+    // Stuck / congestion recovery (pinned against a wall or multi-kart pileup)
     if (s.reverseT > 0) {
       s.reverseT -= dt;
       input.backward = true;
       input.steer = s.reverseSteer;
+      s.driftPlanned = false;
       return input;
     }
-    if (Math.abs(speed) < 2) s.stuckT += dt;
+    if (Math.abs(speed) < 2.2) s.stuckT += dt;
     else s.stuckT = 0;
-    if (s.stuckT > 1.6) {
+    if (s.stuckT > 1.35) {
       s.stuckT = 0;
-      s.reverseT = 0.9;
-      s.reverseSteer = r() < 0.5 ? 1 : -1;
+      s.reverseT = 0.85;
+      s.reverseSteer = laneBias >= 0 ? -1 : 1;
+      s.driftPlanned = false;
     }
 
     let tx, tz, vTarget, lineIdx = null;
+    let trafficOpportunity = false;
+    let curWallClear = 9;
+
     if (ctx.leadActive && leadPts.length) {
-      // Tiger Walk: follow the lead-in centre, then merge
+      // Lead-in (Tiger Walk / 8th St): hold staggered lane early, then merge cleanly into main line
       let bi = 0, bd = Infinity;
       for (let i = 0; i < leadPts.length; i++) {
         const d = (leadPts[i].x - pos.x) ** 2 + (leadPts[i].z - pos.z) ** 2;
         if (d < bd) { bd = d; bi = i; }
       }
-      const tgt = leadPts[Math.min(leadPts.length - 1, bi + 1)];
-      tx = tgt.x; tz = tgt.z;
-      if (bi >= leadPts.length - 2) {
+      const nextIdx = Math.min(leadPts.length - 1, bi + 2);
+      const prevIdx = Math.max(0, nextIdx - 1);
+      const segDx = leadPts[nextIdx].x - leadPts[prevIdx].x;
+      const segDz = leadPts[nextIdx].z - leadPts[prevIdx].z;
+      const segLen = Math.hypot(segDx, segDz) || 1;
+      const rx = -segDz / segLen, rz = segDx / segLen;
+      const leadOff = Math.max(-2.6, Math.min(2.6, laneBias * 0.8));
+      tx = leadPts[nextIdx].x + rx * leadOff;
+      tz = leadPts[nextIdx].z + rz * leadOff;
+      if (bi >= leadPts.length - 3) {
         const m = localNearest(track, pos.x, pos.z, null);
         const j = line.idx(m.index + 6);
         tx = line.px[j]; tz = line.pz[j];
       }
-      vTarget = top * 0.92;
+      vTarget = top * 0.94;
       s.hint = null;
     } else {
       const m = localNearest(track, pos.x, pos.z, s.hint);
@@ -188,136 +312,238 @@ export function createAIDriver(car, track, line, cfg, rc, seed = 1) {
       lineIdx = m.index;
       const look = Math.round((6 + Math.max(0, speed) * 0.42) / line.spacing);
       const j = line.idx(m.index + look);
-      // lateral target: racing line + wobble + manners
-      let lat = line.offset[j] + Math.sin(ctx.time * 0.7 + s.wobblePhase) * cfg.noise;
+      const fr = F[m.index];
       const f = F[j];
-      // manners toward the player
+
+      // Straightaway lane preference fades out in corners so rivals fan out on straights and hit clean apexes
+      const straightWeight = Math.max(0, 1 - Math.abs(line.kap[j]) * 45);
+      let lat = line.offset[j] + laneBias * straightWeight + Math.sin(ctx.time * 0.7 + s.wobblePhase) * cfg.noise;
+
+      const myLat = (pos.x - fr.pos.x) * fr.right.x + (pos.z - fr.pos.z) * fr.right.z;
+      const lo = f.leftOffset + CAR_RADIUS + 0.45;
+      const hi = f.rightOffset - CAR_RADIUS - 0.45;
+      curWallClear = Math.min(myLat - fr.leftOffset, fr.rightOffset - myLat) - CAR_RADIUS;
+
+      // Manners toward the player (Easy avoids, Normal occasionally leans, Hard blocks/rams judiciously)
       const P = ctx.player;
       if (P) {
         const dx = P.position.x - pos.x, dz = P.position.z - pos.z;
-        const fwdX = F[m.index].tangent.x, fwdZ = F[m.index].tangent.z;
-        const along = dx * fwdX + dz * fwdZ;
-        const side = dx * F[m.index].right.x + dz * F[m.index].right.z; // >0 player on my right
-        const myLat = (pos.x - F[m.index].pos.x) * F[m.index].right.x + (pos.z - F[m.index].pos.z) * F[m.index].right.z;
+        const along = dx * fr.tangent.x + dz * fr.tangent.z;
+        const side = dx * fr.right.x + dz * fr.right.z;
         const pLat = myLat + side;
         if ((cfg.avoid || ctx.coolDown) && along > -8 && along < 18 && Math.abs(side) < 7) {
-          lat = pLat > 0 ? Math.min(lat, pLat - 5.5) : Math.max(lat, pLat + 5.5);
-          vTarget = Math.min(speed, top) * 0.97;
+          lat = pLat > 0 ? Math.min(lat, pLat - 5.2) : Math.max(lat, pLat + 5.2);
+          vTarget = Math.min(speed, top) * 0.96;
         }
-        if (cfg.block && !ctx.coolDown && along < -4 && along > -22 && P.speed > 12) {
-          lat = lat * 0.3 + pLat * 0.7; // sit on the player's line
+        if (cfg.block && !ctx.coolDown && !st.isDrifting && along < -4 && along > -22 && P.speed > 12) {
+          lat = lat * 0.35 + pLat * 0.65;
         }
-        if (!s.mood && !ctx.coolDown && s.cooldown <= 0 && Math.abs(along) < 3.5 && Math.abs(side) < 5.5) {
+        if (!s.mood && !ctx.coolDown && !st.isDrifting && s.cooldown <= 0 && Math.abs(along) < 3.5 && Math.abs(side) < 5.2) {
           const pRam = Math.max(cfg.ram, cfg.bump);
-          if (r() < pRam) s.mood = { kind: cfg.ram ? 'ram' : 'bump', t: cfg.ram ? 0.7 : 0.45 };
-          s.cooldown = cfg.ram ? 5 : 9;
+          if (r() < pRam) s.mood = { kind: cfg.ram ? 'ram' : 'bump', t: cfg.ram ? 0.65 : 0.42 };
+          s.cooldown = cfg.ram ? 5.5 : 9.5;
         }
         if (s.mood) {
           s.mood.t -= dt;
-          lat = pLat; // lean into the player
+          lat = pLat;
           if (s.mood.t <= 0) s.mood = null;
         }
       }
-      const lo = f.leftOffset + CAR_RADIUS + 0.4, hi = f.rightOffset - CAR_RADIUS - 0.4;
-      // overtaking: a slower kart close ahead on my line → pick the side with more room
-      if (!s.mood && ctx.others) {
-        const fr = F[m.index];
-        const myLat = (pos.x - fr.pos.x) * fr.right.x + (pos.z - fr.pos.z) * fr.right.z;
-        for (const o of ctx.others) {
-          const dx = o.position.x - pos.x, dz = o.position.z - pos.z;
-          const along = dx * fr.tangent.x + dz * fr.tangent.z;
-          if (along < 1 || along > 13 + Math.max(0, speed - o.speed) * 0.6) continue;
-          const oLat = myLat + dx * fr.right.x + dz * fr.right.z;
-          if (Math.abs(oLat - lat) > 3.4 || o.speed > speed + 1.5) continue;
-          const roomL = oLat - lo, roomR = hi - oLat;
-          if (s.passSide == null || s.passT <= 0) s.passSide = roomR >= roomL ? 1 : -1;
-          s.passT = 0.6;
-          lat = oLat + s.passSide * 3.6;
-          if ((s.passSide > 0 && roomR < 3.0) || (s.passSide < 0 && roomL < 3.0)) {
-            // no room either side: tuck in behind and wait
-            lat = oLat;
-            vTarget = Math.min(vTarget ?? Infinity, o.speed + 0.5);
-          }
-          break;
-        }
-        s.passT = (s.passT || 0) - dt;
+
+      // Multi-kart pack avoidance & overtaking across all 5 other racers
+      if (!s.mood && ctx.others && ctx.others.length) {
+        const pack = choosePackLane(lat, myLat, lo, hi, fr, speed, ctx.others);
+        lat = pack.lat;
+        if (pack.capSpeed < Infinity) vTarget = Math.min(vTarget ?? Infinity, pack.capSpeed);
+        trafficOpportunity = pack.trafficOpportunity;
       }
+
       lat = Math.max(lo, Math.min(hi, lat));
       tx = f.pos.x + f.right.x * lat;
       tz = f.pos.z + f.right.z * lat;
       vTarget = Math.min(vTarget ?? Infinity, plan[line.idx(m.index + 2)]);
-      // a mistake: overcooked corner entry
+
+      // Human-like occasional mistake (late braking into a corner)
       if (s.mistakeT > 0) {
         s.mistakeT -= dt;
-        vTarget += 7;
+        vTarget += 6.5;
       } else if (plan[line.idx(m.index + 10)] < speed - 6 && r() < cfg.mistake * dt * 2) {
-        s.mistakeT = 0.8;
+        s.mistakeT = 0.75;
       }
     }
 
-    // rubber band relative to the player (race distance)
+    // Gentle rubber band relative to the player (race distance)
     let mul = 1;
-    if (ctx.gap != null) {
+    if (ctx.gap != null && cfg.rubber) {
       const rb = cfg.rubber;
-      if (ctx.gap > rb.lead) mul -= Math.min(rb.slow, (ctx.gap - rb.lead) / 600);
-      if (ctx.gap < -rb.trail) mul += Math.min(rb.fast, (-rb.trail - ctx.gap) / 800);
+      if (ctx.gap > rb.lead) mul -= Math.min(rb.slow, (ctx.gap - rb.lead) / 620);
+      if (ctx.gap < -rb.trail) mul += Math.min(rb.fast, (-rb.trail - ctx.gap) / 820);
     }
     st.speedMul = rc.speedMul * mul;
     vTarget *= mul;
-    if (ctx.coolDown) vTarget = Math.min(vTarget, 17); // finished: roll round, stay out of the way
+    if (ctx.coolDown) vTarget = Math.min(vTarget, 17);
 
-    // steering: pure pursuit
+    // Pure-pursuit heading error
     const desired = Math.atan2(tx - pos.x, tz - pos.z);
     const err = wrap(desired - st.heading);
 
-    // drift through long corners (needs speed); release on exit for the mini-turbo
-    if (lineIdx != null && !ctx.leadActive) {
-      const c = cornerAhead(lineIdx, 14);
-      if (!st.isDrifting && !s.driftPlanned && c.turn > 0.75 && speed > 17) {
-        s.driftPlanned = r() < cfg.drift;
-        s.driftDir = c.dir;
-      }
-      if (s.driftPlanned) {
-        const rest = cornerAhead(lineIdx, 6);
-        const wantOut = rest.turn < 0.12 || (st.isDrifting && st.driftTier >= cfg.tierGoal && rest.turn < 0.3);
-        if (!wantOut && speed > 9) {
-          input.drift = true;
-          if (!st.isDrifting) {
-            input.steer = s.driftDir; // initiate
-          } else {
-            const desiredRate = err * 3.2 + line.kap[lineIdx] * speed;
-            const base = st.driftDir * STEER_RATE * 1.12;
-            const mod = desiredRate / base;
-            input.steer = Math.max(-1, Math.min(1, ((mod - 0.72) / 0.55) * st.driftDir));
-            if (desiredRate * st.driftDir < -0.4) input.drift = false; // wrong way: bail out
+    // =========================================================================
+    // REAL TIERED DRIFT STRATEGY (Easy -> Blue T1, Normal -> Yellow T2, Hard -> Purple T3)
+    // Driven strictly by actual upcoming corner geometry, entry speed & real DRIFT_T1/T2/T3.
+    // Never forces drift on straights or unsuitable short bends.
+    // =========================================================================
+    if (lineIdx != null && !ctx.leadActive && !ctx.coolDown && !st.isAirborne && st.surface !== 'grass') {
+      const lookM = tierGoal >= 3 ? 42 : tierGoal === 2 ? 34 : 24;
+      const nearC = scanAhead(lineIdx, 14);
+      const midC = scanAhead(lineIdx, lookM);
+
+      if (!st.isDrifting && !s.driftPlanned) {
+        // Reset per-corner decision once the kart itself is back on a straight section
+        if (Math.abs(line.kap[lineIdx]) < 0.014 && nearC.turn < 0.22) s.cornerDecided = false;
+
+        const minEntryTurn = tierGoal >= 3 ? 0.14 : tierGoal === 2 ? 0.18 : 0.26;
+        const minTotalTurn = tierGoal >= 3 ? 0.56 : tierGoal === 2 ? 0.64 : 0.78;
+        const minArcM = tierGoal >= 3 ? 16 : tierGoal === 2 ? 19 : 21;
+        const minEntrySpeed = tierGoal >= 3 ? 14.5 : tierGoal === 2 ? 15.5 : 17.0;
+
+        const cornerApproaching =
+          !s.cornerDecided &&
+          s.driftCooldown <= 0 &&
+          speed > minEntrySpeed &&
+          curWallClear > 0.85 &&
+          (nearC.turn >= minEntryTurn || nearC.peakK >= 0.015 || (tierGoal >= 3 && midC.turn >= 0.95 && scanAhead(lineIdx, 22).turn >= 0.28)) &&
+          midC.turn >= minTotalTurn &&
+          midC.sameArcM >= minArcM &&
+          midC.dir !== 0;
+
+        if (cornerApproaching) {
+          s.cornerDecided = true;
+          const prob = Math.min(0.98, cfg.drift * driftBias);
+          if (r() < prob) {
+            s.driftPlanned = true;
+            s.driftDir = midC.dir;
+            s.exitHoldT = 0;
+            // Match target tier honestly to corner length so short turns never over-hold
+            if (tierGoal >= 3 && (midC.turn >= 0.88 || midC.sameArcM >= 25)) {
+              s.cornerTargetTier = 3;
+            } else if (tierGoal >= 2 && (midC.turn >= 0.64 || midC.sameArcM >= 20)) {
+              s.cornerTargetTier = 2;
+            } else {
+              s.cornerTargetTier = 1;
+            }
           }
-        } else {
-          s.driftPlanned = false;
         }
       }
+
+      if (s.driftPlanned) {
+        const restNear = scanAhead(lineIdx, 14);
+        const restMid = scanAhead(lineIdx, 28);
+        const oppositeSoon = restNear.dir === -s.driftDir && restNear.turn > 0.26;
+        const needCharge = s.cornerTargetTier === 3 ? DRIFT_T3 : s.cornerTargetTier === 2 ? DRIFT_T2 : DRIFT_T1;
+        const stillCurving = restNear.dir === s.driftDir && restNear.turn >= 0.12;
+
+        // Skilled AI (Normal T2 / Hard T3) can smoothly carry an already well-charged corner drift
+        // across a clear corner exit to complete the tier, with strict duration & safety caps.
+        const maxExitHold = s.cornerTargetTier === 3 ? 1.15 : s.cornerTargetTier === 2 ? 0.55 : 0.0;
+        const closeToTier = st.isDrifting && (needCharge - st.driftTime) <= (s.cornerTargetTier === 3 ? 1.05 : 0.50);
+        const safeExitCarry =
+          !stillCurving &&
+          !oppositeSoon &&
+          closeToTier &&
+          st.driftTier < s.cornerTargetTier &&
+          s.exitHoldT < maxExitHold &&
+          restMid.turn < 0.36 &&
+          curWallClear > 1.0 &&
+          Math.abs(err) < 0.62;
+
+        if (!stillCurving && st.isDrifting) s.exitHoldT += dt;
+
+        // Tier-discipline release:
+        // - Easy releases promptly after reaching Blue T1 (plus occasional early slip)
+        // - Normal releases cleanly once Yellow/Gold T2 is secured on corner exit (never over-holds to Purple)
+        // - Hard holds long sweepers cleanly to Purple/Violet T3 then fires immediately!
+        const easySlip = tierGoal === 1 && st.isDrifting && st.driftTime > 0.38 && r() < cfg.mistake * dt * 1.4;
+        const easyDone = tierGoal === 1 && st.isDrifting && st.driftTime >= DRIFT_T1 + 0.18;
+        const normalCap = tierGoal === 2 && st.isDrifting && st.driftTime >= DRIFT_T2 + 0.35;
+        const hitGoalAndReady =
+          st.isDrifting &&
+          st.driftTier >= s.cornerTargetTier &&
+          (!stillCurving || s.cornerTargetTier === 3);
+        const badSituation = speed < 9 || st.wallContact > 0.42 || oppositeSoon || Math.abs(err) > 1.02 || easySlip;
+        const doneCorner = !stillCurving && !safeExitCarry;
+
+        if (!badSituation && !easyDone && !normalCap && !hitGoalAndReady && (!doneCorner || !st.isDrifting)) {
+          input.drift = true;
+          if (!st.isDrifting) {
+            input.steer = s.driftDir; // clean drift initiation
+          } else {
+            // Track corner apex smoothly while keeping in-steer bias (chargeMult = 1.25) when safe
+            const desiredRate = err * 3.0 + line.kap[lineIdx] * speed;
+            const base = st.driftDir * STEER_RATE * 1.12;
+            const mod = desiredRate / base;
+            let rawSteer = ((mod - 0.72) / 0.55) * st.driftDir;
+            // While charging T2/T3 inside the corner, nudge into the positive charge zone when road allows
+            if (st.driftTier < s.cornerTargetTier && stillCurving && curWallClear > 1.5 && Math.abs(err) < 0.38) {
+              rawSteer += st.driftDir * (tierGoal >= 3 ? 0.38 : 0.24);
+            } else if (safeExitCarry) {
+              // Counter-steer smoothly on corner exit to stay straight down the track while finishing charge
+              rawSteer = Math.max(-0.92, Math.min(0.92, err * 2.2 - st.driftDir * 0.52));
+            }
+            input.steer = Math.max(-1, Math.min(1, rawSteer));
+            if (desiredRate * st.driftDir < -0.65 && !safeExitCarry) {
+              input.drift = false;
+              s.driftPlanned = false;
+              s.driftCooldown = 0.40;
+            }
+          }
+          // Carry slightly higher speed through sweeping drifts on Normal/Hard so exit turbo hits hard
+          if (tierGoal >= 2) vTarget = Math.max(vTarget, Math.min(top, vTarget * 1.07));
+        } else {
+          s.driftPlanned = false;
+          s.driftCooldown = oppositeSoon ? 0.14 : 0.52;
+        }
+      }
+    } else if (s.driftPlanned) {
+      s.driftPlanned = false;
     }
-    if (!input.drift) input.steer = Math.max(-1, Math.min(1, err * 2.6));
+
+    if (!input.drift) input.steer = Math.max(-1, Math.min(1, err * 2.65));
     input.left = input.steer > 0.15;
     input.right = input.steer < -0.15;
 
-    // throttle / brake
+    // Throttle / brake
     if (speed > vTarget + 4) input.backward = true;
     else if (speed > vTarget + 1) {
       /* coast */
     } else input.forward = true;
     if (Math.abs(err) > 1.4 && speed > 8) { input.forward = false; input.backward = true; }
 
-    // nitro on straights
-    if (lineIdx != null && st.nitro > 30 && !input.drift) {
-      const c = cornerAhead(lineIdx, 30);
-      if (c.turn < 0.22) {
-        if (s.nitroStraight !== Math.floor(lineIdx / 40)) {
-          s.nitroStraight = Math.floor(lineIdx / 40);
-          s.nitroOn = r() < cfg.nitro;
+    // =========================================================================
+    // STRATEGIC MANUAL NITRO (post-corner straights & traffic-aware overtakes)
+    // Waits for free drift mini-turbo to finish (<=0.10s) so fuel is never wasted overlapping speed caps.
+    // =========================================================================
+    if (lineIdx != null && !ctx.coolDown && !input.drift && st.miniTurboTimer <= 0.10 && st.nitro >= nitroMin && input.forward) {
+      const cNear = scanAhead(lineIdx, 24);
+      const cStraight = scanAhead(lineIdx, tierGoal >= 3 ? 44 : 52);
+      const safeForNitro = cNear.turn < 0.24 && cNear.peakK < 0.024 && Math.abs(err) < 0.32;
+      const straightClear = safeForNitro && cStraight.turn < (tierGoal >= 3 ? 0.30 : 0.24);
+      const trafficBurst = safeForNitro && tierGoal >= 2 && trafficOpportunity && st.nitro >= 45 && cNear.turn < 0.20;
+
+      if (straightClear || trafficBurst) {
+        const gate = Math.floor(lineIdx / 26);
+        if (s.nitroGate !== gate) {
+          s.nitroGate = gate;
+          // Higher enthusiasm right after landing a drift mini-turbo onto a straight!
+          const postBoostBonus = s.postTurboWindow > 0 && tierGoal >= 2 ? 0.22 : 0;
+          const pFire = Math.min(1, (cfg.nitro * nitroBias + postBoostBonus) * (trafficBurst && !straightClear ? 0.55 : 1));
+          s.nitroOn = r() < pFire;
         }
-        if (s.nitroOn && input.forward) input.nitro = true;
+        if (s.nitroOn) input.nitro = true;
+      } else {
+        s.nitroOn = false;
       }
     }
+
     return input;
   }
 

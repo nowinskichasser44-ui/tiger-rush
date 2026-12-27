@@ -51,7 +51,7 @@
 | 树叶（秋季） | autumnLeaves | `#C8742C` `#D9A441` `#A8432B` `#6F8A3A` 随机 |
 | 紫荆花（春季） | redbud | `#D77AA9`，约 18% 的树 |
 | 铁艺（路灯/链栏） | ironBlack | `#1B1B1D` |
-| 卡丁车与特效 | kartBody / kartMetal / kartTire / kartDriver / kartVisor / spark* | `#17181B` / `#6A6D73` / `#111214` / `#22252B` / `#1D2A36` / `#38BDF8` `#FB923C` `#FF6BD5` |
+| 卡丁车与特效 | kartBody / kartMetal / kartTire / kartDriver / kartVisor / spark* / flame* | `#17181B` / `#6A6D73` / `#111214` / `#22252B` / `#1D2A36` / `#38BDF8` `#FFD62E` `#B34DFF` / `#FF6E1A` |
 
 **禁止：** 纯白 `#FFFFFF` 大面积、纯黑地面、霓虹色（漂移火花的蓝/粉除外，只出现在车尾特效上）。
 

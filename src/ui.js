@@ -108,26 +108,53 @@ export function createUI({ audio, onPlay, onSelectBack, onResume, onRestart, onQ
     return t(`facts.${1 + Math.floor(Math.random() * FACT_COUNT)}`);
   }
 
-  /* ---------- modals ---------- */
+  /* ---------- modals (single visible top modal; underlying pause modal suspends cleanly) ---------- */
+  const topModal = () => modalStack[modalStack.length - 1]?.el || null;
   function openModal(el) {
-    if (modalStack.includes(el)) return;
-    modalStack.push(el);
+    if (modalStack.some((m) => m.el === el)) return;
+    const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (modalStack.length) {
+      const under = modalStack[modalStack.length - 1].el;
+      under.classList.add('hidden');
+      under.setAttribute('aria-hidden', 'true');
+    }
+    modalStack.push({ el, prevFocus });
     el.classList.remove('hidden');
+    el.removeAttribute('aria-hidden');
     if (el === howto) setPage(isTouchDevice && howPage === 0 ? 0 : howPage);
     if (el === settingsModal) syncSettings();
-    el.querySelector('button')?.focus({ preventScroll: true });
+    el.querySelector('button:not([disabled]), input, select')?.focus({ preventScroll: true });
   }
-  function closeTop() {
-    const el = modalStack.pop();
-    if (el) el.classList.add('hidden');
-    return el;
+  function closeTop({ restoreFocus = true } = {}) {
+    const entry = modalStack.pop();
+    if (!entry) return null;
+    entry.el.classList.add('hidden');
+    entry.el.setAttribute('aria-hidden', 'true');
+    const under = modalStack[modalStack.length - 1];
+    if (under) {
+      under.el.classList.remove('hidden');
+      under.el.removeAttribute('aria-hidden');
+      if (restoreFocus) {
+        const target = entry.prevFocus && under.el.contains(entry.prevFocus)
+          ? entry.prevFocus
+          : under.el.querySelector('button:not([disabled]), input, select');
+        target?.focus({ preventScroll: true });
+      }
+    } else if (restoreFocus && entry.prevFocus && entry.prevFocus.isConnected && !entry.prevFocus.closest('.hidden')) {
+      entry.prevFocus.focus({ preventScroll: true });
+    }
+    return entry.el;
   }
   for (const m of [howto, settingsModal]) {
-    m.querySelector('[data-close]').addEventListener('click', () => {
-      if (modalStack[modalStack.length - 1] === m) closeTop();
+    m.querySelector('[data-close]').addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (topModal() === m) closeTop();
     });
     m.addEventListener('pointerdown', (e) => {
-      if (e.target === m && modalStack[modalStack.length - 1] === m) closeTop();
+      if (e.target === m && topModal() === m) {
+        e.preventDefault();
+        closeTop();
+      }
     });
   }
 
@@ -158,9 +185,17 @@ export function createUI({ audio, onPlay, onSelectBack, onResume, onRestart, onQ
   function syncSettings() {
     const s = settings.all();
     settingsModal.querySelectorAll('input[data-set]').forEach((r) => (r.value = s[r.dataset.set]));
-    settingsModal.querySelectorAll('[data-toggle]').forEach((b) => b.classList.toggle('on', !!s[b.dataset.toggle]));
+    settingsModal.querySelectorAll('[data-toggle]').forEach((b) => {
+      const on = !!s[b.dataset.toggle];
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', String(on));
+    });
     settingsModal.querySelectorAll('[data-seg]').forEach((seg) =>
-      seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === s[seg.dataset.seg]))
+      seg.querySelectorAll('button').forEach((b) => {
+        const on = b.dataset.v === s[seg.dataset.seg];
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', String(on));
+      })
     );
     $('reset-times-msg').textContent = '';
   }
@@ -239,6 +274,7 @@ export function createUI({ audio, onPlay, onSelectBack, onResume, onRestart, onQ
 
   buildLangMenu();
   syncSound();
+  syncSettings();
   showFact();
   setPage(0);
 
@@ -265,7 +301,7 @@ export function createUI({ audio, onPlay, onSelectBack, onResume, onRestart, onQ
       openModal(pauseModal);
     },
     hidePause() {
-      while (modalStack.length) closeTop();
+      while (modalStack.length) closeTop({ restoreFocus: false });
     },
     /** Esc handling: close the top dialog. Returns true if something was closed. */
     closeTopModal() {
@@ -273,7 +309,7 @@ export function createUI({ audio, onPlay, onSelectBack, onResume, onRestart, onQ
         closeLangMenu();
         return true;
       }
-      const top = modalStack[modalStack.length - 1];
+      const top = topModal();
       if (!top || top === pauseModal) return false;
       closeTop();
       return true;
@@ -282,7 +318,7 @@ export function createUI({ audio, onPlay, onSelectBack, onResume, onRestart, onQ
       return modalStack.length > 0;
     },
     get pauseOpen() {
-      return modalStack.includes(pauseModal);
+      return modalStack.some((m) => m.el === pauseModal);
     },
     randomFact,
     toast

@@ -10,7 +10,16 @@ import { measureCourse, createProgress, localNearest } from './progress.js';
 
 export const NO_INPUT = Object.freeze({ forward: false, backward: false, left: false, right: false, drift: false, nitro: false });
 const yawOf = (t) => Math.atan2(t.x, t.z);
-const RIVAL_GRID = [{ ahead: 8, lat: -3 }, { ahead: 15, lat: 3 }];
+// Staggered 2-column x 3-row starting grid (5 AI ahead + player in Row 3 right; centered in Time Trial).
+// Lateral +/-2.4m & 3.5-4.0m staggered spacing fits cleanly inside 12m lead-in and 14m main roads with zero overlap.
+const RIVAL_GRID = [
+  { ahead: 17.5, lat: -2.4 },
+  { ahead: 14.5, lat: 2.4 },
+  { ahead: 10.5, lat: -2.4 },
+  { ahead: 7.5, lat: 2.4 },
+  { ahead: 3.5, lat: -2.4 }
+];
+const PLAYER_GRID_LAT = 2.4;
 
 /**
  * @param player  kart from createArcadeCar
@@ -55,7 +64,10 @@ export function createRace({ trackId, laps, track, world, player, rivals = [], c
     const fr = track.leadFrames || track.frames;
     const spacing = (track.leadFrames ? fr[fr.length - 1].arcLen / Math.max(1, fr.length - 1) : course.spacing) || 2;
     const f = fr[Math.min(fr.length - 1, Math.round(metres / spacing))];
-    return { pos: f.pos.clone().addScaledVector(f.right, lat), yaw: yawOf(f.tangent) };
+    const lo = track.leadFrames ? -3.8 : f.leftOffset + CAR_RADIUS + 0.6;
+    const hi = track.leadFrames ? 3.8 : f.rightOffset - CAR_RADIUS - 0.6;
+    const safeLat = Math.max(lo, Math.min(hi, lat));
+    return { pos: f.pos.clone().addScaledVector(f.right, safeLat), yaw: yawOf(f.tangent) };
   }
 
   function reset(bestLapTime = null) {
@@ -66,13 +78,15 @@ export function createRace({ trackId, laps, track, world, player, rivals = [], c
       position: foes.length ? { place: racers.length, total: racers.length } : null
     });
     events.length = 0;
-    player.spawn(track.leadStart, track.leadYaw, 40);
+    const pPose = foes.length ? gridPose(0, PLAYER_GRID_LAT) : { pos: track.leadStart, yaw: track.leadYaw };
+    player.spawn(pPose.pos, pPose.yaw, 40);
     me.progress = createProgress(track, course);
     foes.forEach((r, k) => {
-      const g = gridPose(RIVAL_GRID[k].ahead, RIVAL_GRID[k].lat);
+      const slot = RIVAL_GRID[k] || { ahead: 4 + k * 3.5, lat: k % 2 ? 2.4 : -2.4 };
+      const g = gridPose(slot.ahead, slot.lat);
       r.car.spawn(g.pos, g.yaw, 40);
       r.progress = createProgress(track, course);
-      const rc = cfg.rivals[k];
+      const rc = cfg.rivals[k % cfg.rivals.length];
       r.ai = createAIDriver(r.car, track, line, cfg, { ...rc, speedMul: rc.speedMul * pace }, seed + runs * 17 + k * 101);
       r.stall = r.stallDist = 0;
     });
@@ -93,7 +107,18 @@ export function createRace({ trackId, laps, track, world, player, rivals = [], c
     const ok = Number.isFinite(s.position.x + s.position.z);
     const i = ok ? localNearest(track, s.position.x, s.position.z, r.progress.index).index : r.progress.index;
     const f = track.frames[i];
-    r.car.spawn(f.pos.clone().addScaledVector(f.right, onLine ? line.offset[i] : 0), yawOf(f.tangent), s.nitro);
+    let lat = onLine ? line.offset[i] : 0;
+    // Avoid respawning directly on top of another kart in a 6-kart pack
+    const lo = f.leftOffset + CAR_RADIUS + 0.5, hi = f.rightOffset - CAR_RADIUS - 0.5;
+    for (const o of racers) {
+      if (o === r) continue;
+      const ox = o.car.state.position.x, oz = o.car.state.position.z;
+      const sx = f.pos.x + f.right.x * lat, sz = f.pos.z + f.right.z * lat;
+      if (Math.hypot(ox - sx, oz - sz) < CAR_RADIUS * 2.4) {
+        lat = lat >= 0 ? Math.max(lo, lat - 3.2) : Math.min(hi, lat + 3.2);
+      }
+    }
+    r.car.spawn(f.pos.clone().addScaledVector(f.right, Math.max(lo, Math.min(hi, lat))), yawOf(f.tangent), s.nitro);
   }
 
   /** Finished karts by time, then by distance covered. */

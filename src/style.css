@@ -16,8 +16,8 @@
   --warn: #e4572e;
   --boost: #5cc8f0;
   --t1: #6ec8ff;
-  --t2: #ff9d3c;
-  --t3: #ff5fd0;
+  --t2: #ffd62e;
+  --t3: #b34dff;
   --font-num: 'Saira Condensed', 'Arial Narrow', sans-serif;
   --font-ui: 'Saira Condensed', system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans', 'Noto Sans CJK SC',
     'Microsoft YaHei', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
@@ -596,7 +596,8 @@ html[data-lang='zh-Hans'] .countdown.go, html[data-lang='zh-Hant'] .countdown.go
   .diff-btn { height: 30px; padding: 0 10px; font-size: 13.5px; }
   .diff-hint { font-size: 11.5px; }
   .finish-place { font-size: 18px; padding: 4px 10px; }
-  .rank-line { font-size: 13.5px; padding: 3px 8px; }
+  .finish-ranking { display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: column; grid-template-rows: repeat(3, auto); gap: 2px 6px; margin-bottom: 8px; }
+  .rank-line { font-size: 13px; padding: 3px 7px; gap: 6px; }
   .time-grid { padding: 3px 10px 0; gap: 0 10px; grid-template-columns: repeat(2, auto); }
   .time-item .mono { font-size: 15px; }
   .hide-compact { display: none; }
@@ -637,6 +638,7 @@ html.touch .banner { max-width: 44vw; }
 
 /* --- v0.5 mobile fixes --- */
 .modal { z-index: 65; }
+#modal-howto, #modal-settings { z-index: 70; }
 .modal-head, .tabs, .modal-foot { flex: none; }
 .tabs { overflow-y: hidden; }
 html.touch .controls-cols { grid-template-columns: 1fr; }

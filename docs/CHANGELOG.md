@@ -2,6 +2,55 @@
 
 ---
 
+## v0.6.8 Lafferre Hall 重建、5 名 AI 对手、真实分档漂移策略与暂停弹窗修复
+
+> 基线：v0.6.7（commit `6bc989c`）。本轮集中完成四项核心升级：重建 Francis Quad 西侧 **Lafferre Hall（Engineering East）** 历史立面、修复暂停菜单子弹窗遮挡与无障碍开关状态、将比赛对手由 2 辆扩充至 5 辆（共 6 车同场），并基于真实漂移阈值与氮气规则构建差异化的 Easy / Normal / Hard 驾驶与尾焰反馈策略。
+
+### 一、重建 Francis Quad 历史建筑：Lafferre Hall（Engineering East）
+- **位置与边界核对**（`src/world.js`、`src/architecture.js`）：核对 `public/data/buildings.geojson` 中 `Lafferre Hall` 的 58 顶点原始轮廓，仅通过 `polygonClipping.difference` 裁出朝向 Francis Quad 的 1893 历史东翼主体 `[37.2..58.5, 671.0..718.0]`，完整保留后方工程裙楼（`height: 11.2 m` 平顶深色屋面，无共面闪烁）及南翼，周边 The Columns、Jesse Hall、Switzler Hall、Swallow Hall、赛道与护栏零改动。
+- **纯程序化三维建筑**（`src/props.js`、`src/style.js`）：新增缓存无窗红砖材质 `plainRedBrickMaterial()` 与按材质合并的 `buildLafferreHall(track, isNight)`（仅 **9 个 Mesh / draw calls**，9,658 三角面）：
+  - 中央红砖方形钟楼自地面连续向上贯穿两翼屋顶，配深灰陡峭四坡尖顶、东/西立面白色镶边红砖三角山花与圆形采光窗（oculus）、白色挑檐、四面三联拱顶钟楼窗与双联三层拱窗；
+  - 底部浅色石灰岩半圆拱门门廊、玻璃扇形气窗、双开大门、五级石阶与侧墙，其上方竖向三联窗；
+  - 对称南北两翼配石灰岩基座、横向石材腰线、规则排列的细长六格矩形白框窗、深灰坡屋顶与内凹浅色平顶屋面，以及**左右屋顶各 3 处白色镶边尖顶老虎窗（dormer windows）**；
+  - 精确对齐东立面朝向（`yaw = -0.034`）并注册独立碰撞体 `addBoxCollider('Lafferre Hall', 45.7, -694.2, 21.8, 9.2, -0.034)`，距西侧红砖赛道护栏留足安全净距，`corridor_scan` 0 阻挡。
+
+### 二、修复暂停菜单子弹窗遮挡与无障碍开关（`src/ui.js`、`src/main.js`、`index.html`、`src/style.css`）
+- **单顶层弹窗栈**：`modalStack` 改为仅保持栈顶弹窗可见；从暂停菜单打开「设置」或「玩法说明」时自动隐藏并停用 `#modal-pause`（同时设置 `#modal-howto/#modal-settings` `z-index: 70 > 65` 作为兜底），关闭子弹窗后恢复显示 `#modal-pause` 并将焦点准确还给触发按钮，期间比赛始终保持暂停（计时器与 5 辆 AI 静止不动）。
+- **键鼠与触屏防串扰**：阻止遮罩 `pointerdown` 默认事件防止手机端透点；为 `P` 键（`onPause`）增加顶层子弹窗优先关闭逻辑，防止在设置页内误恢复比赛。
+- **无障碍属性**：为设置面板全部开关（静音、**减少动态效果**、自动油门）补齐 `role="switch"`、`aria-checked` 与 `aria-labelledby`，为画质/按键尺寸分段按钮补齐 `aria-pressed`，为弹窗补齐 `aria-labelledby`。
+
+### 三、AI 对手由 2 辆扩展至 5 辆（共 6 辆赛车同场）
+- **6 车交错发车格与专属涂装**（`src/game/race.js`、`src/car.js`、`src/difficulty.js`）：
+  - 在 Easy / Normal / Hard 下启用 **1 玩家 + 5 AI = 6 车**，计时赛（Time Trial）保持 0 AI；
+  - 6 车按两列三排交错发车格排布（横向 `±2.4 m`、纵向错位 `3.5–4.0 m`，6 条赛道实测最小车距均 `≥ 5.19 m`，起跑无碰撞穿模，倒计时结束前 AI 严禁移动）；
+  - 扩展 6 套 Mizzou 猛虎涂装与编号：`#01` 玩家金虎、`#02` 白虎（`white`）、`#03` 影虎（`shadow`）、`#04` 琥珀虎（`amber`）、`#05` 钢蓝虎（`steel`）、`#06` 红砖虎（`brick`），小地图圆点色与排行榜逐一对应；
+  - 复用 `kartRearTexture()` 与 `contactShadowTexture()` 缓存贴图并将轮辐合并进轮胎材质（6 车减少 24 draw calls）；手机横屏（`max-height: 560px`）完赛 6 行排行榜自动切换为紧凑双列三行布局不溢出；
+  - 全部 **8 种语言**同步更新标题副文案、玩法说明及 3 名新对手名称（`test:i18n` 177 键全通过）。
+- **多车编队避让与超车**（`src/ai.js`）：新增 `choosePackLane()` 全局扫描前方与并排车辆，在直道通过个体车道偏好（`laneBias`）自然展开队形、多车拥堵时择优变道或跟车避撞，并列时柔和横向分离，216 局全赛道模拟 **0 DNF、0 卡死重生**。
+
+### 四、真实分档漂移蓄力与氮气策略（`src/ai.js`、`src/difficulty.js`、`src/car.js`、`src/fx.js`、`src/style.js`、`docs/STYLE.md`）
+- **颜色严格绑定真实游戏状态**：新增调色板色值 `flameYellow`（`#FFD62E`）、`flamePurple`（`#B34DFF`）、`flameNitro`（`#FF6E1A`）并同步写入 `STYLE.md`。卡丁车尾焰与粒子严格绑定真实 `miniTurboTier`（1 档蓝 `#38BDF8`、2 档金黄 `#FFD62E`、3 档紫 `#B34DFF`）及主动氮气（烈橙 `#FF6E1A`），AI 与玩家共用完全一致的物理参数与漂移阈值（`DRIFT_T1 = 0.55 s`、`DRIFT_T2 = 1.25 s`、`DRIFT_T3 = 2.10 s`），不伪装颜色、不超越玩家极速（全部 AI `speedMul < 1.0`）。
+- **三档策略差异**（实测 Francis Quad 3 圈 5 AI 合计遥测）：
+  - **Easy（简单）**：提前减速、偶尔漂移并在 1 档后尽早释放（9 次漂移 **100% 蓝焰 T1**，`tier2 = 0`、`tier3 = 0`，最大蓄力 `0.74 s`，氮气消耗 `46.5`，均完赛 `98.82 s`）。
+  - **Normal（普通）**：按弯道弧长与进弯速主动起漂，在中长弯稳定蓄至 2 档释放**金黄尾焰**（57 次漂移含 **23 次真实 T2 金黄焰**、`tier3 = 0`，最大蓄力 `1.61 s`），出弯直道与超车窗口积极释放氮气（消耗 `741.8`，均完赛 `88.95 s`）。
+  - **Hard（困难）**：提前预判进弯与走线，在合适长弯持续蓄力至最高档释放**紫焰**（65 次漂移含 **6 次真实 T3 紫焰**，最大蓄力 `2.11 s ≥ 2.10 s`），并在迷你涡轮结束后无缝衔接直道氮气（消耗 `1061.9`，均完赛 `82.69 s`），同时保留 ~4% 真实失误率。
+
+### 五、回归验收结果
+测试环境：无头 Chromium（ANGLE SwiftShader 软件渲染，帧率不代表真机 GPU 表现）。
+- `npm run test:i18n`：**PASS**（8 语言 · 177 键 + 6 赛道）
+- `npm run test:corridor -- all`：**6/6 PASS**（全部 0 阻挡）
+- `npm run test:drive -- all`：**6/6 PASS**（全部赛道 0% 偏离路面、最高速 140 km/h、物理手感基线零变动）
+- `npm run test:walls`（6 赛道 × 5 分钟随机猛撞，60 Hz & 20 Hz）：**6/6 PASS**（0 穿墙、0 卡死）
+- `node tools/playthrough.cjs`（桌面 + iPhone 13 横屏）：**desktop PASS · phone PASS**（5 名 AI 与 6 行完赛排行榜全通过）
+- 暂停弹窗与无障碍验证（`quad` & `rec`）：**PASS**（打开设置/玩法说明时暂停页隐藏、减少动态效果开关 `role="switch"` + 名称与 `aria-checked` 正常切换、关闭返回暂停页并恢复焦点、计时与 AI 全程冻结）
+- 6 车性能与贴图回收：iPhone 13 横屏 Quad 仅 **136 DC · 25 张贴图**；连续 12 次切换赛道贴图增量 `+2`（符合 `±2` 预算）
+- 多轮 `ai_sim` 胜率统计（6 赛道 × 3 难度 × 6 局 × 2 玩家画像 = **216 局，0 DNF，0 重生**）：
+  - `easy / crowd`：**100%**（均领先 +6.6 ~ +15.8 s）｜ `easy / skilled`：**100%**
+  - `normal / crowd`：**19%**（6 车公平均势为 16.7%，高强度缠斗）｜ `normal / skilled`：**100%**
+  - `hard / crowd`：**3%** ｜ `hard / skilled`：**50%**（各赛道均在 ±1 s 级别贴身胜负）
+
+---
+
 ## v0.6.7 全赛道巡检与 3D 建模专项修复
 
 > 基线：v0.6.6（commit `e00b8f2`）。通过自动驾驶完整跑遍 6 条赛道、采集 59 张第三人称巡检截图并结合程序化几何重叠/穿墙扫描，集中定位并修复以下 8 类建模与场景穿模问题：

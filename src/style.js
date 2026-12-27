@@ -117,10 +117,13 @@ export const PALETTE = {
   brakeGlow: 0xff1e1e,
   brakeIdle: 0x450505,
   flameOrange: 0xffb703,
+  flameNitro: 0xff6e1a,
+  flameYellow: 0xffd62e,
+  flamePurple: 0xb34dff,
   sparkIdle: 0xd1d5db,
   sparkBlue: 0x38bdf8,
-  sparkOrange: 0xfb923c,
-  sparkPink: 0xff6bd5
+  sparkOrange: 0xffd62e,
+  sparkPink: 0xb34dff
 };
 
 export const TRACK_PRESETS = {
@@ -525,6 +528,41 @@ export function wallMaterial(kind, night = false) {
       roughness: 0.92,
       metalness: 0
     });
+  });
+}
+
+/** Clean windowless red-brick masonry material for hero historic buildings with full 3D windows. */
+export function plainRedBrickMaterial() {
+  return mat('wall:plainRedBrick', () => {
+    const map = cached('plainRedBrickTex', () => {
+      const t = canvasTex(128, 128, (g, w, h) => {
+        const r = rng(1893);
+        g.fillStyle = hex(PALETTE.redBrick);
+        g.fillRect(0, 0, w, h);
+        const rows = 16;
+        const rowH = h / rows;
+        const cols = 4;
+        const colW = w / cols;
+        for (let row = 0; row < rows; row++) {
+          const y = row * rowH;
+          const off = (row % 2) * (colW * 0.5);
+          for (let col = -1; col <= cols; col++) {
+            const x = col * colW + off;
+            const shade = r();
+            g.fillStyle = shade < 0.25 ? hex(PALETTE.brickPaverAlt) : shade > 0.78 ? hex(PALETTE.brickPaverWarm) : hex(PALETTE.redBrick);
+            g.globalAlpha = 0.24;
+            g.fillRect(x + 1, y + 1, colW - 2, rowH - 1.5);
+          }
+          g.globalAlpha = 0.14;
+          g.fillStyle = hex(PALETTE.mortar);
+          g.fillRect(0, y, w, 1);
+        }
+        g.globalAlpha = 1;
+      }, { repeat: true, flipY: false });
+      t.repeat.set(1 / 3.4, 1 / 3.4);
+      return t;
+    });
+    return new THREE.MeshStandardMaterial({ map, roughness: 0.9, metalness: 0 });
   });
 }
 
@@ -1190,6 +1228,21 @@ export function contactShadowTexture() {
       grad.addColorStop(1.0, 'rgba(10, 12, 16, 0.0)');
       g.fillStyle = grad;
       g.fillRect(0, 0, w, h);
+    }, { repeat: false })
+  );
+}
+
+/** Shared MIZZOU rear bumper nameplate reused across all 6 karts (avoids 6x texture allocation). */
+export function kartRearTexture() {
+  return cached('kartRearPlate', () =>
+    canvasTex(256, 48, (g, w, h) => {
+      g.fillStyle = '#121212';
+      g.fillRect(0, 0, w, h);
+      g.font = "italic 800 40px 'Saira Condensed', 'Arial Narrow', sans-serif";
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = '#f1b82d';
+      g.fillText('MIZZOU', w / 2, h * 0.54);
     }, { repeat: false })
   );
 }

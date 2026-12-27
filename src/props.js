@@ -5,6 +5,7 @@ import { canvasTex,
   mat,
   solid,
   wallMaterial,
+  plainRedBrickMaterial,
   roofMaterial,
   scoreboardTexture,
   stadiumFasciaTexture,
@@ -2566,6 +2567,445 @@ export function buildTwinSpireFacade(b, track, isNight = false) {
     const archBox = new THREE.Mesh(new THREE.BoxGeometry(1.65, 2.2, 3.3), darkArch);
     archBox.position.set(-0.3, 1.1, az);
     g.add(surround, archCyl, archBox);
+  }
+
+  return g;
+}
+
+/**
+ * Francis Quad West Landmark: Historic Lafferre Hall (1893 Engineering East) facing East
+ * toward Francis Quadrangle & The Columns.
+ * Features: continuous central red-brick square bell tower + steep dark-slate 4-sided spire
+ * with white-trimmed triangular gable & circular oculus, bold white tower cornice, triple arched
+ * belfry windows, light-limestone arched portal + double doors + stone steps, recessed connector
+ * bays, symmetrical red-brick wings with white belt courses, slender rectangular multi-pane
+ * windows, steep dark-slate mansard/hipped wing roofs with recessed light flat inner deck, and
+ * 3 white-trimmed peaked gable dormers on each wing roof. Merged by material (~8 draw calls).
+ */
+export function buildLafferreHall(track, isNight = false) {
+  const cx = 45.7;
+  const cz = -694.2;
+  const yaw = -0.034; // aligns East facade dead-parallel to Francis Quad west walkway (v14->v19)
+  if (track && !track.isBoxClearOfCorridor(cx, cz, 18.4, 43.2, 0.4)) return null;
+
+  const g = new THREE.Group();
+  g.name = 'LafferreHall';
+  g.position.set(cx, 0, cz);
+  g.rotation.y = yaw;
+
+  const brickMat = plainRedBrickMaterial();
+  const brickSolid = solid(PALETTE.redBrick, { roughness: 0.9 });
+  const stone = solid(PALETTE.limestone, { roughness: 0.84 });
+  const white = solid(PALETTE.whiteTrim, { roughness: 0.74 });
+  const slate = solid(PALETTE.slateRoof, { roughness: 0.68 });
+  const deckMat = solid(PALETTE.stepsStone, { roughness: 0.88 });
+  const glass = isNight
+    ? mat('lafferreGlassNight', () =>
+        new THREE.MeshStandardMaterial({
+          color: PALETTE.glass,
+          emissive: PALETTE.windowLit,
+          emissiveIntensity: 0.42,
+          roughness: 0.28,
+          metalness: 0.15
+        })
+      )
+    : solid(PALETTE.glass, { roughness: 0.25, metalness: 0.2 });
+  const doorMat = solid(PALETTE.domeDark, { roughness: 0.65 });
+  const shrubMat = solid(PALETTE.leaves[3], { roughness: 0.92, flatShading: true });
+
+  // Merge meshes by material so the entire hero landmark renders in ~8 draw calls
+  const uvGeos = [];
+  const plainBuckets = new Map();
+  const tmpM = new THREE.Matrix4();
+  const tmpQ = new THREE.Quaternion();
+  const tmpE = new THREE.Euler();
+  const tmpP = new THREE.Vector3();
+  const tmpS = new THREE.Vector3();
+
+  const pushGeo = (rawGeo, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, keepUv = false) => {
+    const geo = rawGeo.index ? rawGeo.toNonIndexed() : rawGeo.clone();
+    if (!keepUv && geo.attributes.uv) geo.deleteAttribute('uv');
+    tmpE.set(rx, ry, rz);
+    tmpQ.setFromEuler(tmpE);
+    tmpP.set(x, y, z);
+    tmpS.set(1, 1, 1);
+    tmpM.compose(tmpP, tmpQ, tmpS);
+    geo.applyMatrix4(tmpM);
+    if (keepUv) {
+      uvGeos.push(geo);
+    } else {
+      if (!plainBuckets.has(material)) plainBuckets.set(material, []);
+      plainBuckets.get(material).push(geo);
+    }
+  };
+
+  const addBox = (w, h, d, material, x, y, z, rx = 0, ry = 0, rz = 0) => {
+    if (material === brickMat) {
+      pushGeo(createWorldUvBox(w, h, d), brickMat, x, y, z, rx, ry, rz, true);
+    } else {
+      pushGeo(new THREE.BoxGeometry(w, h, d), material, x, y, z, rx, ry, rz, false);
+    }
+  };
+
+  const makeTriGeo = (positions) => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.computeVertexNormals();
+    return geo;
+  };
+
+  const pushQuad = (arr, a, b, c, d) => {
+    arr.push(...a, ...b, ...c, ...a, ...c, ...d);
+  };
+
+  // Helper: clean CCW hipped/mansard slate roof with recessed light flat inner deck (matching aerial photo!)
+  const addMansardRoof = (x0, x1, z0, z1, yBot, yTop, inX, inZ, { deck = true } = {}) => {
+    const tx0 = x0 + inX;
+    const tx1 = x1 - inX;
+    const tz0 = z0 + inZ;
+    const tz1 = z1 - inZ;
+    const slPos = [];
+    // East (+X), West (-X), South (+Z), North (-Z) sloped slate faces (verified CCW outward normals)
+    pushQuad(slPos, [x1, yBot, z1], [x1, yBot, z0], [tx1, yTop, tz0], [tx1, yTop, tz1]);
+    pushQuad(slPos, [x0, yBot, z0], [x0, yBot, z1], [tx0, yTop, tz1], [tx0, yTop, tz0]);
+    pushQuad(slPos, [x0, yBot, z1], [x1, yBot, z1], [tx1, yTop, tz1], [tx0, yTop, tz1]);
+    pushQuad(slPos, [x1, yBot, z0], [x0, yBot, z0], [tx0, yTop, tz0], [tx1, yTop, tz0]);
+    pushGeo(makeTriGeo(slPos), slate);
+    // Crisp white ridge/deck rim framing + recessed light flat inner roof deck
+    if (deck && tx1 > tx0 + 0.5 && tz1 > tz0 + 0.5) {
+      const dkPos = [];
+      pushQuad(dkPos, [tx0, yTop - 0.08, tz1], [tx1, yTop - 0.08, tz1], [tx1, yTop - 0.08, tz0], [tx0, yTop - 0.08, tz0]);
+      pushGeo(makeTriGeo(dkPos), deckMat);
+      // Thin dark-slate coping strips around inner roof perimeter
+      const rimH = 0.24;
+      const rimT = 0.34;
+      addBox(tx1 - tx0 + rimT, rimH, rimT, slate, (tx0 + tx1) / 2, yTop + rimH / 2 - 0.08, tz0);
+      addBox(tx1 - tx0 + rimT, rimH, rimT, slate, (tx0 + tx1) / 2, yTop + rimH / 2 - 0.08, tz1);
+      addBox(rimT, rimH, tz1 - tz0 + rimT, slate, tx0, yTop + rimH / 2 - 0.08, (tz0 + tz1) / 2);
+      addBox(rimT, rimH, tz1 - tz0 + rimT, slate, tx1, yTop + rimH / 2 - 0.08, (tz0 + tz1) / 2);
+    }
+  };
+
+  // Helper: slender rectangular white-framed multi-pane window on an East (+X), West (-X), North (-Z), or South (+Z) wall
+  const addRectWindow = (face, u, yCenter, w, h, wallCoord, { arched = false, sill = true, lintel = true } = {}) => {
+    const dir = face === 'E' || face === 'S' ? 1 : -1;
+    const alongZ = face === 'E' || face === 'W';
+    const place = (matRef, depth, bh, bw, offOut, dy = 0, du = 0) => {
+      if (alongZ) {
+        addBox(depth, bh, bw, matRef, wallCoord + dir * offOut, yCenter + dy, u + du);
+      } else {
+        addBox(bw, bh, depth, matRef, u + du, yCenter + dy, wallCoord + dir * offOut);
+      }
+    };
+    const rectH = arched ? h - w * 0.45 : h;
+    const rectY = arched ? -w * 0.225 : 0;
+    // Outer white frame + recessed dark glass + classic multi-pane muntin crossbars
+    place(white, 0.16, rectH + 0.14, w + 0.16, 0.06, rectY);
+    place(glass, 0.20, rectH - 0.08, w - 0.18, 0.08, rectY);
+    // Vertical center mullion + two horizontal muntin bars
+    place(white, 0.23, rectH - 0.04, 0.08, 0.09, rectY);
+    place(white, 0.23, 0.08, w - 0.14, 0.09, rectY + rectH * 0.14);
+    place(white, 0.23, 0.08, w - 0.14, 0.09, rectY - rectH * 0.18);
+    if (arched) {
+      const rOut = w / 2 + 0.09;
+      const rIn = w / 2 - 0.08;
+      const archY = yCenter + h / 2 - w * 0.45;
+      const archOut = new THREE.CylinderGeometry(rOut, rOut, 0.18, 12, 1, false, 0, Math.PI);
+      const archIn = new THREE.CylinderGeometry(rIn, rIn, 0.22, 12, 1, false, 0, Math.PI);
+      if (alongZ) {
+        archOut.rotateZ(Math.PI / 2);
+        archIn.rotateZ(Math.PI / 2);
+        pushGeo(archOut, white, wallCoord + dir * 0.06, archY, u);
+        pushGeo(archIn, glass, wallCoord + dir * 0.08, archY, u);
+      } else {
+        archOut.rotateZ(Math.PI / 2);
+        archOut.rotateY(Math.PI / 2);
+        archIn.rotateZ(Math.PI / 2);
+        archIn.rotateY(Math.PI / 2);
+        pushGeo(archOut, white, u, archY, wallCoord + dir * 0.06);
+        pushGeo(archIn, glass, u, archY, wallCoord + dir * 0.08);
+      }
+      // Transom bar across arch springline
+      place(white, 0.23, 0.09, w - 0.12, 0.09, h / 2 - w * 0.45);
+    }
+    if (sill) place(stone, 0.34, 0.18, w + 0.34, 0.14, -h / 2 - 0.09);
+    if (lintel && !arched) place(stone, 0.28, 0.26, w + 0.30, 0.11, h / 2 + 0.13);
+  };
+
+  // =========================================================================
+  // 1. SYMMETRICAL SOUTH & NORTH WINGS (z: +8.0..+21.8 and -21.8..-8.0)
+  // =========================================================================
+  const wingD = 18.6; // x: -9.6 .. +9.0
+  const wingW = 13.8;
+  const wingX = -0.3;
+  const eaveY = 10.85;
+
+  for (const s of [-1, 1]) {
+    const zc = s * 14.9;
+    // Limestone foundation plinth + white water-table cap
+    addBox(wingD + 0.28, 1.45, wingW + 0.28, stone, wingX, 0.725, zc);
+    addBox(wingD + 0.40, 0.22, wingW + 0.40, white, wingX, 1.50, zc);
+    // Main 2-story red-brick wing mass
+    addBox(wingD, eaveY - 1.45, wingW, brickMat, wingX, 1.45 + (eaveY - 1.45) / 2, zc);
+    // Horizontal limestone/white belt course between 1st & 2nd floor + bold overhanging white cornice
+    addBox(wingD + 0.30, 0.30, wingW + 0.30, stone, wingX, 5.75, zc);
+    addBox(wingD + 0.26, 0.28, wingW + 0.26, white, wingX, 10.55, zc);
+    addBox(wingD + 0.68, 0.44, wingW + 0.68, white, wingX, 10.95, zc);
+
+    // 4 slender rectangular 6-over-6 windows per floor on East facade facing Francis Quad
+    for (const wz of [s * 9.9, s * 13.2, s * 16.5, s * 19.8]) {
+      addRectWindow('E', wz, 3.55, 1.32, 2.85, 9.0);
+      addRectWindow('E', wz, 7.90, 1.32, 2.85, 9.0);
+    }
+    // 4 matching windows per floor on outer South (+21.8) / North (-21.8) side wall
+    const sideFace = s > 0 ? 'S' : 'N';
+    const sideZ = s * 21.8;
+    for (const wx of [-6.0, -1.8, 2.4, 6.4]) {
+      addRectWindow(sideFace, wx, 3.55, 1.32, 2.85, sideZ);
+      addRectWindow(sideFace, wx, 7.90, 1.32, 2.85, sideZ);
+    }
+
+    // Steep dark-slate hipped wing roof with recessed light inner flat deck
+    const z0 = s > 0 ? 7.80 : -22.15;
+    const z1 = s > 0 ? 22.15 : -7.80;
+    addMansardRoof(-9.85, 9.32, z0, z1, 11.15, 14.85, 3.35, 2.85, { deck: true });
+
+    // 3 crisp white-trimmed peaked gable dormers on EACH wing's East roof slope!
+    for (const dz of [s * 11.3, s * 14.9, s * 18.5]) {
+      // Dormer box anchored deep into the slate slope (zero floating edges)
+      addBox(2.9, 1.60, 1.98, white, 7.12, 11.98, dz);
+      // Recessed arched/rectangular dormer window on East front (x = 8.58)
+      addBox(0.18, 1.12, 0.96, glass, 8.56, 11.98, dz);
+      addBox(0.22, 1.12, 0.08, white, 8.58, 11.98, dz);
+      addBox(0.22, 0.08, 0.96, white, 8.58, 12.02, dz);
+      // White triangular gable pediment on front (x = 8.58) + dark-slate pitched mini-roof back into main roof
+      const gHalfW = 1.16;
+      const gPeakH = 1.05;
+      const gBaseY = 12.76;
+      const gFrontX = 8.64;
+      const gBackX = 5.45;
+      // Front white gable triangle (extruded thin slab facing +X)
+      const gShape = new THREE.Shape();
+      gShape.moveTo(-gHalfW, 0);
+      gShape.lineTo(gHalfW, 0);
+      gShape.lineTo(0, gPeakH);
+      gShape.closePath();
+      const gTrim = new THREE.ExtrudeGeometry(gShape, { depth: 0.24, bevelEnabled: false });
+      gTrim.rotateY(Math.PI / 2);
+      pushGeo(gTrim, white, gFrontX - 0.20, gBaseY, dz);
+      // Dark-slate pitched dormer roof slabs running cleanly back into main roof
+      const dmRoof = [];
+      const ridgeY = gBaseY + gPeakH + 0.06;
+      const eaveZ0 = dz - gHalfW - 0.14;
+      const eaveZ1 = dz + gHalfW + 0.14;
+      // North roof pitch (-Z outward, +Y)
+      pushQuad(dmRoof, [gBackX, gBaseY - 0.04, eaveZ0], [gFrontX + 0.10, gBaseY - 0.04, eaveZ0], [gFrontX + 0.10, ridgeY, dz], [gBackX, ridgeY, dz]);
+      // South roof pitch (+Z outward, +Y)
+      pushQuad(dmRoof, [gFrontX + 0.10, gBaseY - 0.04, eaveZ1], [gBackX, gBaseY - 0.04, eaveZ1], [gBackX, ridgeY, dz], [gFrontX + 0.10, ridgeY, dz]);
+      pushGeo(makeTriGeo(dmRoof), slate);
+    }
+
+    // Tidy low foundation hedges along wing plinth (strictly <= x=10.3, well clear of Quad railing)
+    for (let hz = 9.0; hz <= 20.8; hz += 2.1) {
+      const bush = new THREE.IcosahedronGeometry(0.76, 1);
+      bush.scale(0.95, 0.72, 1.18);
+      pushGeo(bush, shrubMat, 9.55, 0.52, s * hz);
+    }
+  }
+
+  // =========================================================================
+  // 2. RECESSED CONNECTOR BAYS (z: -8.0..-3.8 and +3.8..+8.0, x: -9.6..+7.9)
+  // =========================================================================
+  const connD = 17.5; // x: -9.6 .. +7.9
+  const connX = -0.85;
+  addBox(connD + 0.24, 1.45, 16.2, stone, connX, 0.725, 0);
+  addBox(connD + 0.34, 0.22, 16.3, white, connX, 1.50, 0);
+  addBox(connD, eaveY - 1.45, 16.0, brickMat, connX, 1.45 + (eaveY - 1.45) / 2, 0);
+  addBox(connD + 0.26, 0.30, 16.2, stone, connX, 5.75, 0);
+  addBox(connD + 0.58, 0.44, 16.3, white, connX, 10.95, 0);
+  // Continuous center roof joining both wings seamlessly behind & flanking the tower
+  addMansardRoof(-9.85, 8.22, -8.8, 8.8, 11.15, 14.68, 3.15, 0.35, { deck: true });
+
+  // Twin tall slender vertical multi-pane windows flanking the central tower (exact match to aerial photo)
+  for (const s of [-1, 1]) {
+    for (const wz of [s * 4.95, s * 6.75]) {
+      addRectWindow('E', wz, 3.55, 1.12, 3.00, 7.9);
+      addRectWindow('E', wz, 7.90, 1.12, 3.10, 7.9);
+    }
+  }
+
+  // =========================================================================
+  // 3. CENTRAL TALL SQUARE RED-BRICK BELL TOWER (continuous y = 0 .. 21.8 m)
+  // =========================================================================
+  const tX0 = 0.2;
+  const tX1 = 9.2;
+  const tD = tX1 - tX0; // 9.0 m E-W
+  const tXc = (tX0 + tX1) / 2; // 4.7 m
+  const tW = 7.6; // z: -3.8 .. +3.8
+  const tH = 21.4;
+
+  // Continuous plinth & square red-brick tower shaft rising straight through wing roofs
+  addBox(tD + 0.32, 1.45, tW + 0.32, stone, tXc, 0.725, 0);
+  addBox(tD + 0.44, 0.22, tW + 0.44, white, tXc, 1.50, 0);
+  addBox(tD, tH - 1.45, tW, brickMat, tXc, 1.45 + (tH - 1.45) / 2, 0);
+
+  // Crisp horizontal limestone/white belt bands wrapping all 4 faces of the tower
+  addBox(tD + 0.36, 0.34, tW + 0.36, stone, tXc, 5.75, 0);
+  addBox(tD + 0.44, 0.36, tW + 0.44, white, tXc, 10.95, 0);
+  addBox(tD + 0.42, 0.34, tW + 0.42, white, tXc, 16.05, 0);
+
+  // Grand stone steps (5 stepped risers from ground y=0 up to portal landing y=1.38) + stone cheek walls
+  for (let i = 0; i < 5; i++) {
+    const stepH = 1.38 * ((5 - i) / 5);
+    const stepFront = 9.2 + 0.37 * (i + 1); // reaches local x = 11.05 (world x ~ 56.75, clear of West track wall at 57.55!)
+    addBox(0.42, stepH, 4.4, stone, stepFront - 0.21, stepH / 2, 0);
+  }
+  for (const sz of [-2.42, 2.42]) {
+    addBox(1.95, 1.65, 0.46, stone, 10.15, 0.825, sz);
+    addBox(2.05, 0.16, 0.56, white, 10.15, 1.72, sz);
+  }
+
+  // Light-limestone semicircular arched entrance portal + double doors + glazed fanlight transom
+  addBox(0.62, 4.15, 4.95, stone, 9.48, 3.45, 0);
+  addBox(0.72, 0.28, 5.20, white, 9.52, 5.56, 0); // cornice cap above portal
+  // Recessed dark doorway & semicircular fanlight arch
+  addBox(0.68, 2.15, 2.75, doorMat, 9.52, 2.48, 0);
+  // Twin double door panels with white center stile & side jambs
+  addBox(0.74, 2.12, 0.10, white, 9.55, 2.46, 0);
+  for (const dz of [-1.38, 1.38]) {
+    addBox(0.74, 2.18, 0.16, white, 9.55, 2.49, dz);
+  }
+  // Semicircular fanlight arch above doors (y = 3.55 .. 4.95)
+  const fanOut = new THREE.CylinderGeometry(1.52, 1.52, 0.72, 16, 1, false, 0, Math.PI);
+  fanOut.rotateZ(Math.PI / 2);
+  pushGeo(fanOut, white, 9.54, 3.55, 0);
+  const fanIn = new THREE.CylinderGeometry(1.32, 1.32, 0.78, 16, 1, false, 0, Math.PI);
+  fanIn.rotateZ(Math.PI / 2);
+  pushGeo(fanIn, glass, 9.56, 3.55, 0);
+  // White transom bar & radiating fanlight mullion
+  addBox(0.82, 0.14, 2.86, white, 9.58, 3.55, 0);
+  addBox(0.82, 1.30, 0.08, white, 9.58, 4.20, 0);
+  // Limestone stone nameplate tablet directly above entrance arch
+  addBox(0.24, 0.56, 4.4, stone, 9.28, 5.88, 0);
+
+  // Tower 2nd story (y: 6.3 .. 10.4): Triple vertical windows above entrance arch
+  for (const wz of [-1.95, 0, 1.95]) {
+    addRectWindow('E', wz, 8.20, 1.12, 3.15, tX1);
+  }
+
+  // Tower 3rd story (y: 11.4 .. 15.7, rising above wing roofs): Paired tall windows on all 4 sides
+  for (const wz of [-1.25, 1.25]) {
+    addRectWindow('E', wz, 13.55, 1.22, 3.20, tX1, { arched: true });
+    addRectWindow('W', wz, 13.55, 1.22, 3.20, tX0, { arched: true });
+  }
+  for (const wx of [tXc - 1.45, tXc + 1.45]) {
+    addRectWindow('N', wx, 13.55, 1.22, 3.20, -tW / 2, { arched: true });
+    addRectWindow('S', wx, 13.55, 1.22, 3.20, tW / 2, { arched: true });
+  }
+
+  // Tower 4th / Belfry story (y: 16.5 .. 21.1): Triple round-arched belfry windows on all 4 faces!
+  for (const wz of [-2.05, 0, 2.05]) {
+    addRectWindow('E', wz, 18.75, 1.24, 3.45, tX1, { arched: true });
+    addRectWindow('W', wz, 18.75, 1.24, 3.45, tX0, { arched: true });
+  }
+  for (const wx of [tXc - 2.35, tXc, tXc + 2.35]) {
+    addRectWindow('N', wx, 18.75, 1.24, 3.45, -tW / 2, { arched: true });
+    addRectWindow('S', wx, 18.75, 1.24, 3.45, tW / 2, { arched: true });
+  }
+
+  // Bold overhanging white bracketed tower cornice (y = 21.3 .. 22.15)
+  addBox(tD + 0.56, 0.34, tW + 0.56, white, tXc, 21.45, 0);
+  addBox(tD + 1.10, 0.48, tW + 1.10, white, tXc, 21.88, 0);
+
+  // =========================================================================
+  // 4. STEEP DARK-SLATE 4-SIDED PYRAMIDAL SPIRE + TRIANGULAR GABLE & OCULUS
+  // =========================================================================
+  const spY0 = 22.12;
+  const spH = 9.0;
+  const spTopY = spY0 + spH;
+  const sx0 = tX0 - 0.38;
+  const sx1 = tX1 + 0.38;
+  const sz0 = -tW / 2 - 0.38;
+  const sz1 = tW / 2 + 0.38;
+  const apex = [tXc, spTopY, 0];
+
+  // Exact CCW 4-sided pyramid (matches tower rectangular base with zero distortion!)
+  const spirePos = [
+    // East face (+X, +Y)
+    sx1, spY0, sz1, sx1, spY0, sz0, ...apex,
+    // West face (-X, +Y)
+    sx0, spY0, sz0, sx0, spY0, sz1, ...apex,
+    // South face (+Z, +Y)
+    sx0, spY0, sz1, sx1, spY0, sz1, ...apex,
+    // North face (-Z, +Y)
+    sx1, spY0, sz0, sx0, spY0, sz0, ...apex
+  ];
+  pushGeo(makeTriGeo(spirePos), slate);
+  // Crisp white apex cap & finial spire
+  pushGeo(new THREE.ConeGeometry(0.42, 1.35, 4).rotateY(Math.PI / 4), white, tXc, spTopY + 0.55, 0);
+
+  // Iconic East (and West) triangular spire gable (lucarne) with bold white trim, red-brick tympanum & white round oculus!
+  const sgHalfW = 2.45;
+  const sgH = 4.35;
+  for (const side of [1, -1]) {
+    const faceX = side > 0 ? tX1 + 0.08 : tX0 - 0.08;
+    const innerX = side > 0 ? tX1 - 2.8 : tX0 + 2.8;
+    // Outer white triangular gable border
+    const outTri = new THREE.Shape();
+    outTri.moveTo(-sgHalfW, 0);
+    outTri.lineTo(sgHalfW, 0);
+    outTri.lineTo(0, sgH);
+    outTri.closePath();
+    const trimGeo = new THREE.ExtrudeGeometry(outTri, { depth: 0.34, bevelEnabled: false });
+    trimGeo.rotateY(Math.PI / 2);
+    pushGeo(trimGeo, white, side > 0 ? faceX - 0.16 : faceX - 0.18, spY0, 0);
+
+    // Inner red-brick triangular tympanum
+    const inTri = new THREE.Shape();
+    inTri.moveTo(-sgHalfW + 0.44, 0.22);
+    inTri.lineTo(sgHalfW - 0.44, 0.22);
+    inTri.lineTo(0, sgH - 0.56);
+    inTri.closePath();
+    const brickTri = new THREE.ExtrudeGeometry(inTri, { depth: 0.44, bevelEnabled: false });
+    brickTri.rotateY(Math.PI / 2);
+    pushGeo(brickTri, brickSolid, side > 0 ? faceX - 0.18 : faceX - 0.26, spY0, 0);
+
+    // White circular oculus ring + dark circular eye centered inside the gable
+    const ocOut = new THREE.CylinderGeometry(0.72, 0.72, 0.68, 16).rotateZ(Math.PI / 2);
+    const ocIn = new THREE.CylinderGeometry(0.46, 0.46, 0.76, 16).rotateZ(Math.PI / 2);
+    pushGeo(ocOut, white, faceX, spY0 + 1.55, 0);
+    pushGeo(ocIn, glass, faceX, spY0 + 1.55, 0);
+
+    // Dark-slate pitched roof backing behind the triangular gable seamlessly intersecting the main pyramid
+    const bkPos = [];
+    const ridgeY = spY0 + sgH + 0.08;
+    const xFront = side > 0 ? faceX + 0.24 : faceX - 0.24;
+    if (side > 0) {
+      pushQuad(bkPos, [innerX, spY0, -sgHalfW - 0.12], [xFront, spY0, -sgHalfW - 0.12], [xFront, ridgeY, 0], [innerX, ridgeY, 0]);
+      pushQuad(bkPos, [xFront, spY0, sgHalfW + 0.12], [innerX, spY0, sgHalfW + 0.12], [innerX, ridgeY, 0], [xFront, ridgeY, 0]);
+    } else {
+      pushQuad(bkPos, [xFront, spY0, -sgHalfW - 0.12], [innerX, spY0, -sgHalfW - 0.12], [innerX, ridgeY, 0], [xFront, ridgeY, 0]);
+      pushQuad(bkPos, [innerX, spY0, sgHalfW + 0.12], [xFront, spY0, sgHalfW + 0.12], [xFront, ridgeY, 0], [innerX, ridgeY, 0]);
+    }
+    pushGeo(makeTriGeo(bkPos), slate);
+  }
+
+  // Merge all geometries by material into clean low-draw-call meshes
+  if (uvGeos.length) {
+    const mergedUv = mergeGeometries(uvGeos, false);
+    uvGeos.forEach((geo) => geo.dispose());
+    const mesh = new THREE.Mesh(mergedUv, brickMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    g.add(mesh);
+  }
+  for (const [material, list] of plainBuckets.entries()) {
+    const merged = mergeGeometries(list, false);
+    list.forEach((geo) => geo.dispose());
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    g.add(mesh);
   }
 
   return g;

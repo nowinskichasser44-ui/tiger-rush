@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeStaticMeshes } from './merge.js';
-import { PALETTE, contactShadowTexture } from './style.js';
+import { PALETTE, contactShadowTexture, kartRearTexture } from './style.js';
 
 export const BASE_MAX_SPEED = 30.5;        // ~110 km/h top speed on track (STYLE.md §8 — DO NOT CHANGE)
 export const BOOST_EXTRA_SPEED = 8.5;      // ~140 km/h with nitro
@@ -12,16 +12,19 @@ const COAST_DECEL = 9.5;
 export const STEER_RATE = 2.15;            // rad/s base turn rate
 export const CAR_RADIUS = 1.45;
 
-// Drift thresholds (seconds)
-const DRIFT_T1 = 0.55;
-const DRIFT_T2 = 1.25;
-const DRIFT_T3 = 2.10;
+// Drift thresholds (seconds) — shared identically between player and all AI rivals
+export const DRIFT_T1 = 0.55;
+export const DRIFT_T2 = 1.25;
+export const DRIFT_T3 = 2.10;
 
-/** Liveries: player gold tiger stripes; rivals stay inside the black & gold Mizzou palette. */
+/** Six distinct Mizzou-themed tiger liveries (1 player + 5 AI rivals). */
 export const LIVERIES = {
   player: { stripeBg: '#f1b82d', stripeFg: '#121212', body: 0x17181b, accent: 0xf1b82d, helmetEars: 0xf1b82d, fur: '#f1b82d', jacket: '#17181b', num: '01' },
   white: { stripeBg: '#f3efe6', stripeFg: '#f1b82d', body: 0x2a2b2f, accent: 0xf1b82d, helmetEars: 0xf3efe6, fur: '#f3efe6', jacket: '#23252a', num: '02' },
-  shadow: { stripeBg: '#4a4d54', stripeFg: '#121212', body: 0x111214, accent: 0xc9ccd2, helmetEars: 0xf1b82d, fur: '#d8a62a', jacket: '#141518', num: '03' }
+  shadow: { stripeBg: '#4a4d54', stripeFg: '#121212', body: 0x111214, accent: 0xc9ccd2, helmetEars: 0xf1b82d, fur: '#d8a62a', jacket: '#141518', num: '03' },
+  amber: { stripeBg: '#e07a24', stripeFg: '#121212', body: 0x1e1713, accent: 0xf59e0b, helmetEars: 0xe07a24, fur: '#e07a24', jacket: '#241a14', num: '04' },
+  steel: { stripeBg: '#37586c', stripeFg: '#f1b82d', body: 0x162129, accent: 0x6ec1e4, helmetEars: 0x6ec1e4, fur: '#8ecae6', jacket: '#192630', num: '05' },
+  brick: { stripeBg: '#a63d33', stripeFg: '#f1b82d', body: 0x221516, accent: 0xf4efe6, helmetEars: 0xd96b52, fur: '#d9785f', jacket: '#2a1819', num: '06' }
 };
 
 function kartTexture(kind, lv = LIVERIES.player) {
@@ -172,8 +175,7 @@ function createCarMesh(isNight = false, lv = LIVERIES.player, withLight = true) 
     pipe.rotation.x = Math.PI / 2;
   }
   add(new THREE.BoxGeometry(1.72, 0.08, 0.42), gold, 0, 1.12, -1.88);
-  const rearTex = kartTexture('rear');
-  const rear = add(new THREE.PlaneGeometry(1.5, 0.28), new THREE.MeshBasicMaterial({ map: rearTex }), 0, 0.5, -1.96);
+  const rear = add(new THREE.PlaneGeometry(1.5, 0.28), new THREE.MeshBasicMaterial({ map: kartRearTexture() }), 0, 0.5, -1.96);
   rear.rotation.y = Math.PI;
   rear.castShadow = false;
 
@@ -390,10 +392,10 @@ function createCarMesh(isNight = false, lv = LIVERIES.player, withLight = true) 
 
     add(front ? wheelGeoF : wheelGeoR, tire, 0, 0, 0, rollHub);
     add(new THREE.CylinderGeometry(radius * 0.48, radius * 0.48, width + 0.02, 8).rotateZ(Math.PI / 2), gold, 0, 0, 0, rollHub);
-    // Crisp cross-spokes across rim face so rolling rotation is unmistakable at every speed
-    const spokeA = add(new THREE.BoxGeometry(width + 0.036, radius * 0.82, 0.045), black, 0, 0, 0, rollHub);
+    // Crisp cross-spokes across rim face (uses tire material to keep each wheel at 2 merged draw calls)
+    const spokeA = add(new THREE.BoxGeometry(width + 0.036, radius * 0.82, 0.045), tire, 0, 0, 0, rollHub);
     spokeA.castShadow = false;
-    const spokeB = add(new THREE.BoxGeometry(width + 0.036, 0.045, radius * 0.82), black, 0, 0, 0, rollHub);
+    const spokeB = add(new THREE.BoxGeometry(width + 0.036, 0.045, radius * 0.82), tire, 0, 0, 0, rollHub);
     spokeB.castShadow = false;
     mergeStaticMeshes(rollHub, { name: 'WheelHub' });
 
@@ -504,9 +506,13 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
     driftTime: 0,
     driftTier: 0,
     miniTurboTimer: 0,
+    miniTurboTier: 0,
     nitro: 40,
     isBoosting: false,
+    activeFlameHex: null,
     surface: 'road',
+    // Real gameplay telemetry (observational only; reset on spawn)
+    stats: { drifts: 0, tier1: 0, tier2: 0, tier3: 0, maxDriftTime: 0, nitroUsed: 0, lastTurboTier: 0, lastTurboCharge: 0 },
 
     // Visual parabolic jump state (Rock M etc.)
     isAirborne: false,
@@ -603,8 +609,11 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
     state.driftTime = 0;
     state.driftTier = 0;
     state.miniTurboTimer = 0;
+    state.miniTurboTier = 0;
     state.nitro = initialNitro;
     state.isBoosting = false;
+    state.activeFlameHex = null;
+    state.stats = { drifts: 0, tier1: 0, tier2: 0, tier3: 0, maxDriftTime: 0, nitroUsed: 0, lastTurboTier: 0, lastTurboCharge: 0 };
     state.isAirborne = false;
     state.jumpY = 0;
     state.jumpPitch = 0;
@@ -748,9 +757,20 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
         const boostDurations = [0, 0.75, 1.35, 2.05];
         const nitroBonus = [0, 14, 28, 45];
         const kick = [0, 2.5, 4, 5.5]; // instant shove you can feel, on top of the boost
-        state.miniTurboTimer = Math.max(state.miniTurboTimer, boostDurations[state.driftTier]);
+        const dur = boostDurations[state.driftTier];
+        if (dur >= state.miniTurboTimer || state.driftTier >= state.miniTurboTier) {
+          state.miniTurboTier = state.driftTier;
+        }
+        state.miniTurboTimer = Math.max(state.miniTurboTimer, dur);
         state.nitro = Math.min(100, state.nitro + nitroBonus[state.driftTier]);
         state.speed = Math.min(BASE_MAX_SPEED * state.speedMul + BOOST_EXTRA_SPEED, state.speed + kick[state.driftTier]);
+        state.stats.drifts++;
+        if (state.driftTier === 1) state.stats.tier1++;
+        else if (state.driftTier === 2) state.stats.tier2++;
+        else if (state.driftTier === 3) state.stats.tier3++;
+        state.stats.maxDriftTime = Math.max(state.stats.maxDriftTime, state.driftTime);
+        state.stats.lastTurboTier = state.driftTier;
+        state.stats.lastTurboCharge = state.driftTime;
         emit('turbo', { tier: state.driftTier });
         state.fovPunch = Math.max(state.fovPunch, 3 + state.driftTier * 2);
         state.shake = Math.max(state.shake, 0.12 + state.driftTier * 0.06);
@@ -763,11 +783,14 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
 
     if (state.miniTurboTimer > 0) {
       state.miniTurboTimer = Math.max(0, state.miniTurboTimer - dt);
+      if (state.miniTurboTimer <= 0) state.miniTurboTier = 0;
     }
 
     const manualNitroActive = input.nitro && state.nitro > 0.5 && throttle >= 0;
     if (manualNitroActive) {
-      state.nitro = Math.max(0, state.nitro - dt * 34.0);
+      const burned = Math.min(state.nitro, dt * 34.0);
+      state.nitro = Math.max(0, state.nitro - burned);
+      state.stats.nitroUsed += burned;
     }
     if (manualNitroActive && !state.manualNitro) {
       state.fovPunch = Math.max(state.fovPunch, 5);
@@ -1079,26 +1102,39 @@ export function createArcadeCar(scene, camera, { isNight = false, livery = 'play
     const braking = throttle < 0 && state.speed > 1.0;
     visual.brakeMat.emissive.setHex(braking ? PALETTE.brakeGlow : PALETTE.brakeIdle);
 
-    // Smoothly ramped dual-layer nitro exhaust flames — strictly invisible when normal driving
+    // Smoothly ramped dual-layer exhaust flames bound strictly to real gameplay boost state:
+    // Drift mini-turbo: Tier 1 Blue, Tier 2 Yellow/Gold, Tier 3 Purple/Violet.
+    // Manual nitro (when no drift mini-turbo active): distinct blazing orange flame.
     boostBlend += ((state.isBoosting ? 1 : 0) - boostBlend) * (1 - Math.exp(-(state.isBoosting ? 18 : 26) * safeDt));
     const showFlames = state.isBoosting || boostBlend > 0.06;
     visual.flameL.visible = showFlames;
     visual.flameR.visible = showFlames;
     if (showFlames) {
+      const activeTier = state.miniTurboTimer > 0 ? state.miniTurboTier : 0;
       const pulse = 0.86 + 0.28 * Math.sin(animClock * 42) + 0.14 * Math.sin(animClock * 71);
-      const lenScale = boostBlend * (state.manualNitro ? 1.28 : 0.96) * pulse;
-      const radScale = 0.72 + boostBlend * 0.42;
+      const tierLen = activeTier === 3 ? 1.44 : activeTier === 2 ? 1.22 : activeTier === 1 ? 0.98 : 1.28;
+      const tierRad = activeTier === 3 ? 1.24 : activeTier === 2 ? 1.10 : 1.0;
+      const lenScale = boostBlend * tierLen * pulse;
+      const radScale = (0.72 + boostBlend * 0.42) * tierRad;
       visual.flameL.scale.set(radScale, radScale, lenScale);
       visual.flameR.scale.set(radScale, radScale, lenScale);
-      visual.flameMat.color.setHex(state.manualNitro ? PALETTE.flameOrange : PALETTE.sparkBlue);
-      visual.flameMat.opacity = Math.min(0.92, boostBlend * 0.92);
+      const flameHex =
+        activeTier === 3 ? PALETTE.flamePurple :
+        activeTier === 2 ? PALETTE.flameYellow :
+        activeTier === 1 ? PALETTE.sparkBlue :
+        PALETTE.flameNitro;
+      visual.flameMat.color.setHex(flameHex);
+      visual.flameMat.opacity = Math.min(0.94, boostBlend * 0.94);
+      state.activeFlameHex = flameHex;
+    } else {
+      state.activeFlameHex = null;
     }
 
     const showSparks = state.isDrifting;
     visual.sparkL.visible = showSparks;
     visual.sparkR.visible = showSparks;
     if (showSparks) {
-      const tierColors = [PALETTE.sparkIdle, PALETTE.sparkBlue, PALETTE.sparkOrange, PALETTE.sparkPink];
+      const tierColors = [PALETTE.sparkIdle, PALETTE.sparkBlue, PALETTE.flameYellow, PALETTE.flamePurple];
       visual.sparkMat.color.setHex(tierColors[state.driftTier]);
       const baseSc = 0.55 + state.driftTier * 0.34;
       const pulse = 0.85 + 0.3 * Math.abs(Math.sin(animClock * 32));
