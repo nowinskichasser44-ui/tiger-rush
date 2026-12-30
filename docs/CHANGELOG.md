@@ -2,6 +2,26 @@
 
 ---
 
+## v0.6.11 白色水塔移至 Downtown 夜间远景山丘天际线
+
+> 基线：v0.6.10（commit `fb89668`）。修正远景白色水塔地理位置，使其不再误出现在 Lowry Mall / Memorial Union 校园旁：
+
+### 修改清单
+- **远景白色水塔重定位**（`src/world.js`）：
+  - 移除原先固定放置于校园内 `(470, -640)`（紧邻 Memorial Union 东北侧）的水塔；
+  - 改为仅在 `downtown`（Downtown Columbia Nights 夜间赛道）生成，放置于城市街道与建筑群之外的东北方向远景山丘树林带 `(410, -1610)`（距最近建筑 > 120 m、距最近赛道约 250 m，位于夜间雾效范围内），既消除校园地图违和感，又保留哥伦比亚市真实远景水塔剪影。
+
+### 回归验收
+- 视觉对比确认：Lowry Mall 拱门视角水塔已完全消失；Downtown 东北天际线水塔清晰立于城外远景山丘处、无遮挡无穿模；
+- `npm run test:i18n`：**PASS**（8 语言 · 178 键 + 6 赛道）
+- `npm run test:corridor -- all`：**6/6 PASS**（0 阻挡）
+- `npm run test:drive -- all`：**6/6 PASS**（0% 偏离路面）
+- `npm run test:walls -- all`：**6/6 PASS**（0 穿透、0 卡死）
+- `node tools/playthrough.cjs`（桌面 + 手机横屏）：**desktop PASS · phone PASS**
+- 生产构建 `npm run build` 与单文件部署包 `npm run build:deploy` 均通过，已同步推送至 `main` 与 `gh-pages`。
+
+---
+
 ## v0.6.10 修复赛道两侧护栏与路缘实线未渲染/断线 Bug
 
 > 基线：v0.6.9（commit `2fc203c`）。针对实机游玩中赛道两侧护栏实线与路缘在远景/弯道出现未渲染、断成虚线或悬空缺口的问题完成全面根治：

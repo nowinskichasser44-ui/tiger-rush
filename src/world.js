@@ -694,9 +694,9 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
     if (champ) group.add(champ);
   }
 
-  // Distant skyline anchors
+  // Distant skyline anchors (water tower belongs only on the distant skyline outside Downtown)
   group.add(buildSmokestacks([[-300, -780], [-283, -762]]));
-  group.add(buildWaterTower(470, -640));
+  if (trackData.id === 'downtown') group.add(buildWaterTower(410, -1610));
 
   // Chain fence around Francis Quad lawn — sample per-edge and drop posts near main road, Tiger Walk lead-in, or Columns
   const leadPtsChain = track.leadFrames || [];
