@@ -25,6 +25,7 @@
 | 天空（午后） | skyTop → skyHorizon | `#4F8FD6` → `#F3E7CF`（竖向渐变穹顶） |
 | 天空（黄昏） | duskSkyTop → duskSkyHorizon / duskSun / duskHemi | `#2E3F73` → `#F2A35E` / `#FFB070` / `#D9A88C` + `#4F433A` |
 | 天空（夜间） | nightSkyTop → nightSkyHorizon / nightFog / nightMoon / windowLit | `#0B1430` → `#2B2F4A` / `#1A1F33` / `#9DB4FF` / `#FFD58A` |
+| 天空与雪景（冬雪） | winterSkyTop → winterSkyHorizon / winterFog / snowBase / snowShadow / snowRoof / winterLeaves | `#6B94C4` → `#E6EFF7` / `#E2ECF5` / `#E6EEF5` / `#C8D8E6` / `#E1EAF2` / `#2F5A46 #3B6852 #C9D9E6 #DCE7F1` |
 | 阳光 | sun | `#FFF0D2`，强度 2.3，方向 (-0.55, 0.75, 0.37)（从西南上方照来） |
 | 环境 | hemiSky / hemiGround | `#D6E6FF` / `#8A7B62`，强度 1.35 |
 | 雾 | fog | 颜色 = skyHorizon，220 m → 900 m |
@@ -137,6 +138,7 @@
 | `autumn_afternoon` | Lowry Mall、Rec | 同上 | 同上 | 1.35 | 同上 | 树叶换 `#C8742C` `#D9A441` `#A8432B` `#6F8A3A`，紫荆关闭 |
 | `dusk` | Grand Tour | `#2E3F73` → `#F2A35E` | `#FFB070` / 1.8 / 约 12°，从西边低角度 | 0.9 | 160–700 m | 路灯开灯（`lampGlow` 自发光 + 每 3 盏一个 PointLight，最多 12 个） |
 | `night` | Downtown Nights、Stadium 夜场 | `#0B1430` → `#2B2F4A` | 月光 `#9DB4FF` / 0.5 | 0.35 | 120–520 m，颜色 `#1A1F33` | 路灯全开；窗户贴图用夜间版本（约 40% 窗亮成 `#FFD58A`）；Tiger Hotel 等招牌用霓虹自发光（文字自拟，不用真实商标） |
+| `winter` | Francis Quad Loop | `#6B94C4` → `#E6EFF7` | 冬日阳光 `#F4F8FF` / 2.15 | 1.48 | 185–780 m，颜色 `#E2ECF5` | 雪地地面与草坪（`#E6EEF5`）、建筑屋顶积雪、常青树配白雪帽冠、轻量飘雪粒子（1 draw call）；红砖赛道与黑金路缘保持高对比度 |
 
 夜间的金色路缘与检查点保持同样颜色，但加 0.3 的自发光，保证赛道可读性。
 

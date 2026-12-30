@@ -40,6 +40,7 @@ export default {
   'preset.autumn_afternoon': 'Autumn',
   'preset.dusk': 'Dusk',
   'preset.night': 'Night',
+  'preset.winter': 'Winter',
 
   'how.title': 'How to Play',
   'how.goal.h': 'The Goal',

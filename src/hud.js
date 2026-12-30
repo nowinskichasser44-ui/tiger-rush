@@ -424,8 +424,8 @@ export function createHud(track, world, { onRestart, onBackToMenu, renderer, onC
 
     // Francis Quad lawn silhouette if visible in track bounds
     if (world.quadLawnRings && world.quadLawnRings.length > 0) {
-      mmCtx.fillStyle = 'rgba(127, 191, 90, 0.28)';
-      mmCtx.strokeStyle = 'rgba(127, 191, 90, 0.5)';
+      mmCtx.fillStyle = world.isWinter ? 'rgba(214, 232, 246, 0.34)' : 'rgba(127, 191, 90, 0.28)';
+      mmCtx.strokeStyle = world.isWinter ? 'rgba(214, 232, 246, 0.6)' : 'rgba(127, 191, 90, 0.5)';
       mmCtx.lineWidth = 1;
       for (const ring of world.quadLawnRings) {
         mmCtx.beginPath();

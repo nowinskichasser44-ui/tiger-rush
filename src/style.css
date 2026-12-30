@@ -234,6 +234,7 @@ html.reduce-motion .fx-speedlines { animation: none; }
 .card-time-tag.night { background: #1d2a4a; color: #a9c4ff; }
 .card-time-tag.dusk { background: #4a2a1d; color: #ffc49a; }
 .card-time-tag.autumn_afternoon { background: #4a351a; color: #ffcf7a; }
+.card-time-tag.winter { background: #223b57; color: #d8f0ff; }
 .card-name { font-size: 22px; font-weight: 800; font-style: italic; letter-spacing: 0.01em; line-height: 1.12; }
 .card-body { display: grid; grid-template-columns: 1fr 94px; gap: 10px; align-items: center; }
 .card-summary { font-size: 13.5px; line-height: 1.4; color: var(--muted); }

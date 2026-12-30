@@ -39,6 +39,7 @@ export default {
   'preset.autumn_afternoon': '가을',
   'preset.dusk': '해질녘',
   'preset.night': '밤',
+  'preset.winter': '겨울',
 
   'how.title': '게임 방법',
   'how.goal.h': '목표',

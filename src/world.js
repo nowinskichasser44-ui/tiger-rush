@@ -16,7 +16,9 @@ import {
   mat,
   solid,
   lawnTexture,
+  winterLawnTexture,
   groundGrassTexture,
+  winterGroundTexture,
   pavementGridTexture,
   runningTrackTexture,
   turfTexture,
@@ -49,7 +51,8 @@ import {
   buildStadiumChampionsComplex,
   buildSwallowTower,
   buildTwinSpireFacade,
-  buildLafferreHall
+  buildLafferreHall,
+  buildSnowfall
 } from './props.js';
 import { createBuildingBuckets, addBuilding, hash01 } from './buildings.js';
 import { createArchitecture, massingFor } from './architecture.js';
@@ -168,18 +171,19 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   group.name = 'CampusWorld';
   const isNight = preset === 'night';
   const isAutumn = preset === 'autumn_afternoon';
+  const isWinter = preset === 'winter';
 
-  // 1. Ground (subtle organic meadow/turf texture so distant campus never looks like flat plastic)
+  // 1. Ground (organic meadow/turf or crisp winter snowfield on winter presets)
   const cx = (bbox.minX + bbox.maxX) / 2;
   const cy = (bbox.minY + bbox.maxY) / 2;
   const ground = new THREE.Mesh(
     // finely divided + pushed back in depth: two 3 km triangles lose enough depth precision to
     // swallow the road surface 13 cm above them
     new THREE.PlaneGeometry(3200, 3200, 40, 40),
-    mat('baseGroundMat', () =>
+    mat(`baseGroundMat:${isWinter ? 'winter' : 'default'}`, () =>
       new THREE.MeshStandardMaterial({
-        map: groundGrassTexture(),
-        roughness: 1,
+        map: isWinter ? winterGroundTexture() : groundGrassTexture(),
+        roughness: isWinter ? 0.94 : 1,
         polygonOffset: true,
         polygonOffsetFactor: 1,
         polygonOffsetUnits: 8
@@ -299,11 +303,15 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   };
   addMergedGround(
     plainLawnGeos,
-    mat('lawnMat:plain', () => new THREE.MeshStandardMaterial({ map: lawnTexture(false), roughness: 1 }))
+    mat(`lawnMat:plain:${isWinter ? 'winter' : 'default'}`, () =>
+      new THREE.MeshStandardMaterial({ map: isWinter ? winterLawnTexture(false) : lawnTexture(false), roughness: isWinter ? 0.94 : 1 })
+    )
   );
   addMergedGround(
     stripedLawnGeos,
-    mat('lawnMat:striped', () => new THREE.MeshStandardMaterial({ map: lawnTexture(true), roughness: 1 }))
+    mat(`lawnMat:striped:${isWinter ? 'winter' : 'default'}`, () =>
+      new THREE.MeshStandardMaterial({ map: isWinter ? winterLawnTexture(true) : lawnTexture(true), roughness: isWinter ? 0.94 : 1 })
+    )
   );
   addMergedGround(
     pitchGeos,
@@ -489,6 +497,7 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
           style: p.style,
           zone: isMedicalOrAthletics ? 'medical' : zone,
           isNight,
+          isWinter,
           roof: name === 'Jesse Hall' ? { type: 'hip', eave: 14.6, h: 4.2, facade: 'brick_arched', color: 'slate' } : plan.roof || null
         });
         architecture.dress(polyRings, plan, built);
@@ -568,7 +577,7 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
     if (ts) group.add(ts);
   }
   if (landmarks.lafferre) {
-    const lf = buildLafferreHall(track, isNight);
+    const lf = buildLafferreHall(track, isNight, isWinter);
     if (lf) {
       group.add(lf);
       addBoxCollider('Lafferre Hall', 45.7, -694.2, 21.8, 9.2, -0.034);
@@ -658,7 +667,7 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
 
   // Quad North Turnaround: Semicircular raised coursed-limestone garden planter
   if (bbox.minX <= 110 && bbox.maxX >= 92 && bbox.minY <= 815 && bbox.maxY >= 795) {
-    const planter = buildQuadNorthPlanter(track);
+    const planter = buildQuadNorthPlanter(track, isWinter);
     if (planter) group.add(planter);
   }
 
@@ -788,7 +797,8 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
     isPaved: (x, z) => insideAny(pavedPolygons, x, -z),
     inSightline,
     trees: lamps,
-    zone: trackData.id
+    zone: trackData.id,
+    isWinter
   });
   group.add(site);
 
@@ -931,10 +941,10 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
       treePts.push({ x: mx, z: wz, s: 1.28 + hash01(mx, my, 23) * 0.34 });
     }
   }
-  const redbudShare = trackData.season === 'spring' && !isAutumn ? 0.2 : 0;
-  group.add(buildTrees(treePts, 99, redbudShare, isAutumn));
+  const redbudShare = trackData.season === 'spring' && !isAutumn && !isWinter ? 0.2 : 0;
+  group.add(buildTrees(treePts, 99, redbudShare, isAutumn, isWinter));
 
-  // 10. Low-poly 3D grass tufts & clover clusters along grassy shoulders & campus lawns (1 non-shadowed draw call)
+  // 10. Low-poly 3D grass tufts (or frosted winter snow mounds on snow tracks; 1 non-shadowed draw call)
   if (zone !== 'downtown') {
     const tuftPts = [];
     for (let i = 0; i < nF; i += 2) {
@@ -964,16 +974,19 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
         }
       }
     }
-    const tufts = buildGrassTufts(tuftPts);
+    const tufts = buildGrassTufts(tuftPts, isWinter);
     if (tufts) group.add(tufts);
   }
 
   group.add(buildTreeline(bbox, isAutumn, (x, z, w) =>
     !isClearOfBuildings(x, z, w, w, 0) ||
     track.getNearestTrackFrame(x, z).dist < w + 60 ||
-    sightSegs.some(([ax, az, bx, bz]) => closestPointOnSegment2D(x, z, ax, az, bx, bz).distSq < w * w)));
+    sightSegs.some(([ax, az, bx, bz]) => closestPointOnSegment2D(x, z, ax, az, bx, bz).distSq < w * w), isWinter));
 
   }
+
+  const snowfall = isWinter ? buildSnowfall(850) : null;
+  if (snowfall) group.add(snowfall);
 
   scene.add(group);
 
@@ -1037,11 +1050,13 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
 
   let ambientWindAmp = 1.0;
   let ambientFountain = true;
+  let snowScale = 1.0;
 
   function setQuality(q) {
     if (!q) return;
     ambientWindAmp = typeof q.windAmp === 'number' ? q.windAmp : 1.0;
     ambientFountain = q.fountainAnim !== false;
+    snowScale = typeof q.particleScale === 'number' ? q.particleScale : 1.0;
     if (ambientWindAmp <= 0) updateAmbientWind(0, null, 0);
   }
 
@@ -1049,6 +1064,9 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
     const reduced = !!settings.get('reducedMotion');
     const effWind = reduced ? ambientWindAmp * 0.2 : ambientWindAmp;
     updateAmbientWind(time, camPos, effWind);
+    if (snowfall) {
+      snowfall.userData.update(dt, time, camPos, { reducedMotion: reduced, scale: snowScale });
+    }
     if (ambientFountain && !reduced) {
       if (hasTigerPlaza) {
         const rip = waterRippleTexture();
@@ -1065,6 +1083,7 @@ export function buildCampusWorld(scene, trackData, buildingsGeo, landuseGeo, roa
   return {
     furnish,
     worldGroup: group,
+    isWinter,
     landmarkPoints,
     paddedBBox: bbox,
     lampPoints: lamps,

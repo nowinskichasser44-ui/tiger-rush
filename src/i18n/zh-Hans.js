@@ -39,6 +39,7 @@ export default {
   'preset.autumn_afternoon': '秋日',
   'preset.dusk': '黄昏',
   'preset.night': '夜间',
+  'preset.winter': '冬雪',
 
   'how.title': '玩法说明',
   'how.goal.h': '目标',

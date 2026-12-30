@@ -35,6 +35,18 @@ export const PALETTE = {
   nightHemiGround: 0x1e202c,
   windowLit: 0xffd58a,
 
+  // Sky & light — winter snow (Francis Quad Loop)
+  winterSkyTop: 0x6b94c4,
+  winterSkyHorizon: 0xe6eff7,
+  winterFog: 0xe2ecf5,
+  winterSun: 0xf4f8ff,
+  winterHemiSky: 0xdcecff,
+  winterHemiGround: 0xb8c8d8,
+  snowBase: 0xe6eef5,
+  snowShadow: 0xc8d8e6,
+  snowRoof: 0xe1eaf2,
+  winterLeaves: [0x2f5a46, 0x3b6852, 0xc9d9e6, 0xdce7f1],
+
   // Ground
   pavement: 0xc8bfae,
   groundGrass: 0x8fa862, // unmapped ground between features: muted, unstriped grass
@@ -128,7 +140,7 @@ export const PALETTE = {
 
 export const TRACK_PRESETS = {
   rec: 'afternoon',
-  quad: 'afternoon',
+  quad: 'winter',
   lowry: 'autumn_afternoon',
   stadium: 'afternoon',
   downtown: 'night',
@@ -724,6 +736,81 @@ export function lawnTexture(striped) {
   });
 }
 
+/** Crisp snow-covered ground texture for the 3.2 km base plane in winter snow presets. */
+export function winterGroundTexture() {
+  return cached('winterGround', () => {
+    const t = canvasTex(512, 512, (g, w, h) => {
+      const r = rng(2026);
+      g.fillStyle = hex(PALETTE.snowBase);
+      g.fillRect(0, 0, w, h);
+      // Soft wind-blown snowdrift undulation & cool ice-blue shadows (seamless wraparound)
+      for (let i = 0; i < 65; i++) {
+        const x = r() * w;
+        const y = r() * h;
+        const rad = 32 + r() * 72;
+        const lighter = r() < 0.45;
+        for (const ox of [-w, 0, w]) {
+          for (const oy of [-h, 0, h]) {
+            if (x + ox + rad < 0 || x + ox - rad > w || y + oy + rad < 0 || y + oy - rad > h) continue;
+            const grad = g.createRadialGradient(x + ox, y + oy, 2, x + ox, y + oy, rad);
+            grad.addColorStop(0, lighter ? 'rgba(246,250,255,0.34)' : 'rgba(176,198,220,0.22)');
+            grad.addColorStop(1, 'rgba(230,238,245,0)');
+            g.fillStyle = grad;
+            g.fillRect(x + ox - rad, y + oy - rad, rad * 2, rad * 2);
+          }
+        }
+      }
+      // Subtle diagonal wind-swept snow grain & frost sparkles
+      for (let i = 0; i < 3600; i++) {
+        const bx = r() * w;
+        const by = r() * h;
+        g.fillStyle = r() < 0.55 ? `rgba(255,255,255,${0.14 + r() * 0.14})` : `rgba(164,188,212,${0.08 + r() * 0.08})`;
+        g.fillRect(bx, by, 3.0 + r() * 3.5, 1.5);
+      }
+    });
+    t.repeat.set(160, 160);
+    return t;
+  });
+}
+
+/** Snow-blanketed campus lawn texture (with gentle wind-swept winter bands on Francis Quad). */
+export function winterLawnTexture(striped) {
+  return cached('winterLawn:' + striped, () => {
+    const t = canvasTex(512, 512, (g, w, h) => {
+      const r = rng(striped ? 109 : 73);
+      if (striped) {
+        const bandW = w / 4;
+        for (let x = 0; x < w; x += 2) {
+          const phase = Math.sin((x / bandW) * Math.PI);
+          const mix = 0.5 + 0.5 * Math.tanh(phase * 2.2);
+          const R = Math.round(216 + (238 - 216) * mix);
+          const G = Math.round(228 + (244 - 228) * mix);
+          const B = Math.round(238 + (250 - 238) * mix);
+          g.fillStyle = `rgb(${R},${G},${B})`;
+          g.fillRect(x, 0, 2, h);
+        }
+      } else {
+        g.fillStyle = '#e3ecf4';
+        g.fillRect(0, 0, w, h);
+      }
+      for (let i = 0; i < 34; i++) {
+        const x = r() * w, y = r() * h, rad = 34 + r() * 64;
+        const grad = g.createRadialGradient(x, y, 2, x, y, rad);
+        grad.addColorStop(0, r() < 0.5 ? 'rgba(248,252,255,0.28)' : 'rgba(176,198,220,0.20)');
+        grad.addColorStop(1, 'rgba(227,236,244,0)');
+        g.fillStyle = grad;
+        g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+      }
+      for (let i = 0; i < 2800; i++) {
+        g.fillStyle = r() < 0.6 ? 'rgba(255,255,255,0.20)' : 'rgba(166,190,214,0.12)';
+        g.fillRect(r() * w, r() * h, 2.5, 2.0);
+      }
+    });
+    t.repeat.set(1 / 20, 1 / 20);
+    return t;
+  });
+}
+
 /** Brick paver road. Tile = 4 m along the road x full width (u 0..1). */
 export function brickPaverTexture() {
   return cached('paver', () => {
@@ -1214,6 +1301,20 @@ const ATMOSPHERE_PRESETS = {
     hemiGround: PALETTE.nightHemiGround,
     hemiIntensity: 0.35,
     exposure: 1.08
+  },
+  winter: {
+    skyTop: PALETTE.winterSkyTop,
+    skyHorizon: PALETTE.winterSkyHorizon,
+    fogColor: PALETTE.winterFog,
+    fogNear: 185,
+    fogFar: 780,
+    sunColor: PALETTE.winterSun,
+    sunIntensity: 2.15,
+    sunDir: [-0.52, 0.62, 0.48],
+    hemiSky: PALETTE.winterHemiSky,
+    hemiGround: PALETTE.winterHemiGround,
+    hemiIntensity: 1.48,
+    exposure: 1.02
   }
 };
 

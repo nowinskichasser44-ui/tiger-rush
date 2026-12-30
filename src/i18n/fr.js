@@ -39,6 +39,7 @@ export default {
   'preset.autumn_afternoon': 'Automne',
   'preset.dusk': 'Crépuscule',
   'preset.night': 'Nuit',
+  'preset.winter': 'Hiver',
 
   'how.title': 'Comment jouer',
   'how.goal.h': 'Le but',

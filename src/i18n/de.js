@@ -39,6 +39,7 @@ export default {
   'preset.autumn_afternoon': 'Herbst',
   'preset.dusk': 'Dämmerung',
   'preset.night': 'Nacht',
+  'preset.winter': 'Winter',
 
   'how.title': 'So wird gespielt',
   'how.goal.h': 'Das Ziel',

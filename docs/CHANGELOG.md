@@ -2,6 +2,29 @@
 
 ---
 
+## v0.6.9 雪景弗朗西斯草坪与 3 处场景地标精修
+
+> 基线：v0.6.8（commit `be089d3`）。根据真机 iPad 实测反馈完成四项视觉与场景打磨：
+
+### 修改清单
+1. **Francis Quad Loop 升级为冬日雪景主题（`winter` 预设）**（`src/style.js`、`src/world.js`、`src/props.js`、`src/buildings.js`、`src/site.js`、`src/hud.js`、`src/style.css`、`src/i18n/*.js`、`docs/STYLE.md`）：
+   - 新增 `winter` 大气与调色板（冷晴冬日蓝天 `#6B94C4 → #E6EFF7`、薄雪雾、雪地肌理 `winterGroundTexture()` / `winterLawnTexture()`）；
+   - 全区草坪与远景山丘覆雪、建筑屋顶覆雪、树冠切换为常青林 + 白雪帽冠（1 个新增实例化 draw call）、草丛切换为雪堆、花坛与 Lafferre Hall 屋顶平台同步覆雪、小地图草坪轮廓切为冰蓝雪色；
+   - 新增 1 draw call GPU 轻量飘雪粒子 `buildSnowfall(850)`（随镜头无缝环绕、响应画质分级与「减少动态效果」开关）；
+   - 红砖赛道、黑金路缘与金色 Tiger Walk 引道保持高对比可读性；8 种语言补齐 `preset.winter`（冬雪 / Winter）标签。
+2. **Lowry Mall 老虎广场喷泉雕塑朝向修正**（`src/props.js`）：`buildTigerPlazaFountain` 顺时针旋转 90°（`rotation.y: 1.12 → -0.25`），使蓝色 D 形水池、"OLD MISSOURI" 水幕与青铜猛虎正面向外朝向 Rollins St 灰色街道。
+3. **Lowry Mall 西广场双雕塑放大**（`src/props.js`）：`buildLowryMallSculptures` 中 "LOWRY MALL" 水墙碑放大至 `1.75×`、倾斜青铜日晷针与球体雕塑放大至 `1.70×`，同步微调位置确保与赛道走廊留足净距（`corridor_scan` 0 阻挡）。
+4. **Memorial Stadium 橄榄球场中场虎头 Logo 顺时针旋转 90°**（`src/props.js`）：`centerLogo.rotation.z` 由 `Math.PI` 调整为 `Math.PI / 2`（顺时针 90°）。
+
+### 回归验收
+- `npm run test:i18n`：**PASS**（8 语言 · 178 键 + 6 赛道）
+- `npm run test:corridor -- all`：**6/6 PASS**（0 阻挡）
+- `npm run test:drive -- all`：**6/6 PASS**（0% 偏离路面，物理手感零变动）
+- `node tools/playthrough.cjs`（桌面 + iPhone 13 横屏）：**desktop PASS · phone PASS**
+- 生产构建 `npm run build` 与单文件部署包 `npm run build:deploy` 均通过，已同步推送至 `main` 与 `gh-pages`。
+
+---
+
 ## v0.6.8 Lafferre Hall 重建、5 名 AI 对手、真实分档漂移策略与暂停弹窗修复
 
 > 基线：v0.6.7（commit `6bc989c`）。本轮集中完成四项核心升级：重建 Francis Quad 西侧 **Lafferre Hall（Engineering East）** 历史立面、修复暂停菜单子弹窗遮挡与无障碍开关状态、将比赛对手由 2 辆扩充至 5 辆（共 6 车同场），并基于真实漂移阈值与氮气规则构建差异化的 Easy / Normal / Hard 驾驶与尾焰反馈策略。

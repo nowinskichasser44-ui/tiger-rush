@@ -66,9 +66,9 @@ function createWorldUvBox(w, h, d) {
 }
 
 /**
- * Round low-poly trees; supports spring redbuds (pink) and autumn foliage palette.
+ * Round low-poly trees; supports spring redbuds (pink), autumn foliage, and snowy winter evergreens + snow caps.
  */
-export function buildTrees(points, seed = 11, redbudShare = 0.18, autumn = false) {
+export function buildTrees(points, seed = 11, redbudShare = 0.18, autumn = false, winter = false) {
   let s = seed;
   const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
   const group = new THREE.Group();
@@ -82,8 +82,8 @@ export function buildTrees(points, seed = 11, redbudShare = 0.18, autumn = false
   }
   crownGeo.computeVertexNormals();
 
-  const leafColors = autumn ? PALETTE.autumnLeaves : PALETTE.leaves;
-  const effectiveRedbud = autumn ? 0 : redbudShare;
+  const leafColors = winter ? PALETTE.winterLeaves : autumn ? PALETTE.autumnLeaves : PALETTE.leaves;
+  const effectiveRedbud = autumn || winter ? 0 : redbudShare;
 
   const items = points.map((p) => ({
     ...p,
@@ -117,23 +117,44 @@ export function buildTrees(points, seed = 11, redbudShare = 0.18, autumn = false
     });
     if (crowns) group.add(crowns);
   }
+
+  // Winter snow caps resting atop every tree crown (1 instanced draw call)
+  if (winter && items.length) {
+    const capGeo = new THREE.SphereGeometry(2.38, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.46);
+    capGeo.scale(1.0, 0.62, 1.0);
+    const capMat = mat('treeSnowCapWind', () =>
+      applyWindSway(
+        new THREE.MeshStandardMaterial({ color: PALETTE.snowBase, roughness: 0.92, flatShading: true }),
+        { sway: 0.22, freq: 1.75, maxDist: 92, minDist: 42, mode: 'crown' }
+      )
+    );
+    const caps = instanced(capGeo, capMat, items, (d, it) => {
+      d.position.set(it.x, 3.2 * it.s + 2.48 * it.s, it.z);
+      d.rotation.set(0, it.rot, 0);
+      d.scale.setScalar(it.s);
+    });
+    if (caps) {
+      caps.castShadow = false;
+      group.add(caps);
+    }
+  }
   return group;
 }
 
 /**
- * Stylized low-poly 3D grass blade tufts & clover clusters (1 single non-shadowed InstancedMesh draw call)
- * adding rich diorama turf depth along lawns and grassy shoulders with negligible GPU cost.
+ * Stylized low-poly 3D grass blade tufts (or frosted winter snow mounds when winter=true),
+ * rendered in 1 single non-shadowed InstancedMesh draw call.
  */
-export function buildGrassTufts(points) {
+export function buildGrassTufts(points, winter = false) {
   if (!points.length) return null;
   const group = new THREE.Group();
   group.name = 'GrassTufts';
   const blades = [];
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + 0.25;
-    const cone = new THREE.ConeGeometry(0.16, 0.52, 3, 1);
-    cone.translate(0, 0.24, 0);
-    cone.rotateZ(0.26);
+    const cone = new THREE.ConeGeometry(winter ? 0.30 : 0.16, winter ? 0.30 : 0.52, winter ? 4 : 3, 1);
+    cone.translate(0, winter ? 0.12 : 0.24, 0);
+    if (!winter) cone.rotateZ(0.26);
     cone.rotateY(a);
     cone.translate(Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12);
     const ni = cone.index ? cone.toNonIndexed() : cone;
@@ -143,16 +164,18 @@ export function buildGrassTufts(points) {
   const tuftGeo = mergeGeometries(blades, false);
   blades.forEach((b) => b.dispose());
 
-  const tuftMat = mat('grassTuftMat', () =>
+  const tuftMat = mat(winter ? 'snowTuftMat' : 'grassTuftMat', () =>
     new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true })
   );
   const mesh = new THREE.InstancedMesh(tuftGeo, tuftMat, points.length);
-  const colors = [0x5e9a45, 0x6faa4e, 0x4f8a3c, 0x7cb356];
+  const colors = winter
+    ? [0xe6eff6, 0xd4e2ee, 0xc9d9e6, 0xedf4fa]
+    : [0x5e9a45, 0x6faa4e, 0x4f8a3c, 0x7cb356];
   const col = new THREE.Color();
   points.forEach((p, i) => {
     dummy.position.set(p.x, 0.01, p.z);
     dummy.rotation.set(0, p.rot, 0);
-    dummy.scale.set(p.s, p.sy, p.s);
+    dummy.scale.set(p.s, winter ? p.sy * 0.72 : p.sy, p.s);
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
     mesh.setColorAt(i, col.setHex(colors[i % colors.length]));
@@ -164,12 +187,16 @@ export function buildGrassTufts(points) {
 }
 
 /** Wooded Missouri hills around the edge of the map, so the horizon is never an empty line. */
-export function buildTreeline(bbox, autumn = false, blocked = () => false) {
+export function buildTreeline(bbox, autumn = false, blocked = () => false, winter = false) {
   const group = new THREE.Group();
   group.name = 'Treeline';
   const cx = (bbox.minX + bbox.maxX) / 2, cy = (bbox.minY + bbox.maxY) / 2;
   const rx = (bbox.maxX - bbox.minX) / 2 + 70, ry = (bbox.maxY - bbox.minY) / 2 + 70;
-  const colors = autumn ? [0x9a6a3a, 0xa8432b, 0x7d7f42] : [0x4b7a3f, 0x5c8a4a, 0x3f6b3a];
+  const colors = winter
+    ? [0xd5e2ee, 0xb4c8da, 0x496a64]
+    : autumn
+    ? [0x9a6a3a, 0xa8432b, 0x7d7f42]
+    : [0x4b7a3f, 0x5c8a4a, 0x3f6b3a];
   const geo = new THREE.IcosahedronGeometry(1, 1);
   const n = Math.min(260, Math.round((rx + ry) * 0.42));
   const lists = [[], [], []];
@@ -1152,8 +1179,8 @@ export function buildMemorialStadium(stadiumBBox, track, preset = 'afternoon', s
   );
   const centerLogo = new THREE.Mesh(new THREE.PlaneGeometry(38, 23.75), logoMat);
   centerLogo.rotation.x = -Math.PI / 2;
-  // Orient upright for players plunging South off Rock M down Faurot Field!
-  centerLogo.rotation.z = Math.PI;
+  // Rotated 90 deg clockwise from prior Math.PI orientation (Math.PI - Math.PI/2 = Math.PI/2)
+  centerLogo.rotation.z = Math.PI / 2;
   centerLogo.position.set(fx, 0.095, fiftyZ);
   centerLogo.castShadow = false;
   centerLogo.renderOrder = 3;
@@ -1848,7 +1875,7 @@ export function buildStankowskiField(track) {
  * warm-tan limestone retaining-wall flower bed hugging the inside left curve of the 8th St Circle turnaround,
  * with overhanging segmented light-grey stone coping cap, dark slate-cobble border apron, dark mulch & spring blooms.
  */
-export function buildQuadNorthPlanter(track) {
+export function buildQuadNorthPlanter(track, isWinter = false) {
   // Center placed so the R = 6.4 m NE-facing stone crescent hugs ~1.3 m outside the left trackside railing!
   const cx = 103.6, cz = -796.8;
   const R = 6.4, H = 0.96;
@@ -1872,7 +1899,7 @@ export function buildQuadNorthPlanter(track) {
   const coping = solid(0xc6c3ba, { roughness: 0.68 });
   const copingJoint = solid(0x96938b, { roughness: 0.8 });
   const cobble = solid(0x35393f, { roughness: 0.92 });
-  const grassPadMat = solid(PALETTE.lawn, { roughness: 0.98 });
+  const grassPadMat = solid(isWinter ? PALETTE.snowBase : PALETTE.lawn, { roughness: 0.96 });
   const soil = solid(0x3e2d20, { roughness: 0.98 });
   const foliage = solid(0x5b8f3d, { roughness: 0.88, flatShading: true });
   const daffodil = solid(0xf5e99c, { roughness: 0.78, flatShading: true });
@@ -1951,23 +1978,26 @@ export function buildQuadNorthPlanter(track) {
     g.add(jnt);
   }
 
-  // Raised dark mulch soil interior + crescent band of spring bulb foliage & pale yellow/white daffodils
-  const soilMesh = new THREE.Mesh(makeHalfDisk(R - 0.35, 0.88), soil);
+  // Raised dark mulch soil interior (or snow-blanketed winter bed when isWinter=true)
+  const soilMesh = new THREE.Mesh(makeHalfDisk(R - 0.35, 0.88), isWinter ? solid(PALETTE.snowBase, { roughness: 0.92 }) : soil);
   soilMesh.position.y = H - 0.02;
   soilMesh.receiveShadow = true;
   g.add(soilMesh);
 
+  const winterLeaf = isWinter ? solid(0x2f5a46, { roughness: 0.9, flatShading: true }) : foliage;
+  const winterCapA = isWinter ? solid(PALETTE.snowBase, { roughness: 0.9, flatShading: true }) : daffodil;
+  const winterCapB = isWinter ? solid(PALETTE.snowShadow, { roughness: 0.9, flatShading: true }) : creamBloom;
   for (let ring = 1.8; ring <= R - 0.85; ring += 0.95) {
     const steps = Math.max(7, Math.round(ring * 3.8));
     for (let i = 0; i <= steps; i++) {
       const a = 0.08 + ((Math.PI - 0.16) * i) / steps;
       const px = Math.cos(a) * ring, pz = Math.sin(a) * ring;
-      const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 0), foliage);
+      const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 0), winterLeaf);
       leaf.scale.set(1.2, 0.48, 1.2);
       leaf.position.set(px, H + 0.04, pz);
       g.add(leaf);
       if ((i + Math.round(ring * 2)) % 2 === 0) {
-        const fl = new THREE.Mesh(new THREE.IcosahedronGeometry(0.18, 0), i % 2 ? daffodil : creamBloom);
+        const fl = new THREE.Mesh(new THREE.IcosahedronGeometry(0.18, 0), i % 2 ? winterCapA : winterCapB);
         fl.position.set(px * 0.98, H + 0.24, pz * 0.98);
         g.add(fl);
       }
@@ -2017,13 +2047,14 @@ export function buildLowryMallSculptures(track) {
     return new THREE.MeshStandardMaterial({ map, roughness: 0.78 });
   });
 
-  // Easter Egg 1: LOWRY MALL Stone Waterfall Monolith at map (212.2, 548.5) -> world (212.2, 0, -548.5)
-  const fx = 212.2, fz = -548.5;
-  if (!track || track.isBoxClearOfCorridor(fx, fz, 3.4, 2.6, 0.8)) {
+  // Easter Egg 1: Enlarged LOWRY MALL Stone Waterfall Monolith (1.75x) at map (211.0, 549.5) -> world (211.0, 0, -549.5)
+  const fx = 211.0, fz = -549.5;
+  if (!track || track.isBoxClearOfCorridor(fx, fz, 5.6, 4.0, 0.8)) {
     const fnt = new THREE.Group();
     fnt.position.set(fx, 0, fz);
     // Face South-East toward drivers entering Lowry Mall
     fnt.rotation.y = 0.62;
+    fnt.scale.setScalar(1.75);
 
     const addF = (geo, m, x, y, z, rx = 0) => {
       const o = new THREE.Mesh(geo, m);
@@ -2056,12 +2087,13 @@ export function buildLowryMallSculptures(track) {
     g.add(fnt);
   }
 
-  // Easter Egg 2: Tilted Bronze Sundial Needle & Sphere Sculpture at map (217.5, 558.2) -> world (217.5, 0, -558.2)
-  const sx = 217.5, sz = -558.2;
-  if (!track || track.isBoxClearOfCorridor(sx, sz, 3.6, 3.6, 0.8)) {
+  // Easter Egg 2: Enlarged Tilted Bronze Sundial Needle & Sphere Sculpture (1.70x) at map (217.2, 558.6) -> world (217.2, 0, -558.6)
+  const sx = 217.2, sz = -558.6;
+  if (!track || track.isBoxClearOfCorridor(sx, sz, 5.8, 5.8, 0.8)) {
     const sc = new THREE.Group();
     sc.position.set(sx, 0, sz);
     sc.rotation.y = 0.45;
+    sc.scale.setScalar(1.70);
 
     // Low limestone planter curb around the sculpture
     const curb = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.42, 3.3), stoneCap);
@@ -2114,8 +2146,8 @@ export function buildTigerPlazaFountain(track) {
   const g = new THREE.Group();
   g.name = 'TigerPlazaFountain';
   g.position.set(cx, 0, cz);
-  // Face East-South-East toward karts rounding Lowry's Rollins -> 9th St corner, with Jesse Hall behind!
-  g.rotation.y = 1.12;
+  // Rotated 90 deg clockwise so the azure-blue front basin & "OLD MISSOURI" waterfall face outward toward grey Rollins St!
+  g.rotation.y = -0.25;
 
   const stone = solid(0xe5d9be, { roughness: 0.75 });
   const brick = solid(0xa24d38, { roughness: 0.86 });
@@ -2582,7 +2614,7 @@ export function buildTwinSpireFacade(b, track, isNight = false) {
  * windows, steep dark-slate mansard/hipped wing roofs with recessed light flat inner deck, and
  * 3 white-trimmed peaked gable dormers on each wing roof. Merged by material (~8 draw calls).
  */
-export function buildLafferreHall(track, isNight = false) {
+export function buildLafferreHall(track, isNight = false, isWinter = false) {
   const cx = 45.7;
   const cz = -694.2;
   const yaw = -0.034; // aligns East facade dead-parallel to Francis Quad west walkway (v14->v19)
@@ -2597,8 +2629,8 @@ export function buildLafferreHall(track, isNight = false) {
   const brickSolid = solid(PALETTE.redBrick, { roughness: 0.9 });
   const stone = solid(PALETTE.limestone, { roughness: 0.84 });
   const white = solid(PALETTE.whiteTrim, { roughness: 0.74 });
-  const slate = solid(PALETTE.slateRoof, { roughness: 0.68 });
-  const deckMat = solid(PALETTE.stepsStone, { roughness: 0.88 });
+  const slate = solid(isWinter ? 0x626c78 : PALETTE.slateRoof, { roughness: 0.72 });
+  const deckMat = solid(isWinter ? PALETTE.snowBase : PALETTE.stepsStone, { roughness: 0.9 });
   const glass = isNight
     ? mat('lafferreGlassNight', () =>
         new THREE.MeshStandardMaterial({
@@ -2611,7 +2643,7 @@ export function buildLafferreHall(track, isNight = false) {
       )
     : solid(PALETTE.glass, { roughness: 0.25, metalness: 0.2 });
   const doorMat = solid(PALETTE.domeDark, { roughness: 0.65 });
-  const shrubMat = solid(PALETTE.leaves[3], { roughness: 0.92, flatShading: true });
+  const shrubMat = solid(isWinter ? 0xd2e1ee : PALETTE.leaves[3], { roughness: 0.92, flatShading: true });
 
   // Merge meshes by material so the entire hero landmark renders in ~8 draw calls
   const uvGeos = [];
@@ -3009,4 +3041,116 @@ export function buildLafferreHall(track, isNight = false) {
   }
 
   return g;
+}
+
+/**
+ * Lightweight 1-draw-call winter snowfall Points volume centered smoothly around the camera.
+ * Uses GPU point sprites with soft circular falloff, zero per-frame allocations, and respects
+ * quality tiers & Reduced Motion.
+ */
+export function buildSnowfall(count = 850) {
+  const SPAN_XZ = 110;
+  const SPAN_Y = 36;
+  const halfXZ = SPAN_XZ * 0.5;
+  const pos = new Float32Array(count * 3);
+  const seed = new Float32Array(count * 3); // x: fall speed, y: phase, z: size
+  let s = 202612;
+  const rand = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < count; i++) {
+    pos[i * 3] = (rand() - 0.5) * SPAN_XZ;
+    pos[i * 3 + 1] = rand() * SPAN_Y;
+    pos[i * 3 + 2] = (rand() - 0.5) * SPAN_XZ;
+    seed[i * 3] = 2.8 + rand() * 2.4;
+    seed[i * 3 + 1] = rand() * Math.PI * 2;
+    seed[i * 3 + 2] = 0.24 + rand() * 0.26;
+  }
+  const geo = new THREE.BufferGeometry();
+  const posAttr = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position', posAttr);
+  geo.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(Array.from({ length: count }, (_, i) => seed[i * 3 + 2])), 1));
+
+  const snowMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uScale: { value: 420 },
+      uOpacity: { value: 0.78 }
+    },
+    vertexShader: /* glsl */ `
+      attribute float aSize;
+      uniform float uScale;
+      varying float vFade;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        float dist = max(1.0, -mv.z);
+        gl_PointSize = clamp(aSize * uScale / dist, 1.5, 9.0);
+        vFade = smoothstep(58.0, 22.0, dist) * smoothstep(1.2, 4.0, dist);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      varying float vFade;
+      void main() {
+        vec2 c = gl_PointCoord - 0.5;
+        float d = length(c) * 2.0;
+        if (d > 1.0) discard;
+        float soft = smoothstep(1.0, 0.2, d);
+        gl_FragColor = vec4(0.95, 0.98, 1.0, soft * uOpacity * vFade);
+      }`,
+    transparent: true,
+    depthWrite: false
+  });
+
+  const pts = new THREE.Points(geo, snowMat);
+  pts.name = 'WinterSnowfall';
+  pts.frustumCulled = false;
+  pts.renderOrder = 6;
+  pts.userData.noMerge = true;
+
+  let initialized = false;
+  pts.userData.update = (dt, time, camPos, { reducedMotion = false, scale = 1.0 } = {}) => {
+    const activeCount = Math.max(0, Math.floor(count * scale));
+    pts.visible = activeCount > 0;
+    if (!pts.visible || !camPos) return;
+    geo.setDrawRange(0, activeCount);
+    snowMat.uniforms.uOpacity.value = reducedMotion ? 0.45 : 0.80;
+    const speedMul = reducedMotion ? 0.35 : 1.0;
+    const cx = camPos.x;
+    const cz = camPos.z;
+    const cyMin = Math.max(0.2, camPos.y - 10);
+
+    if (!initialized) {
+      for (let i = 0; i < count; i++) {
+        pos[i * 3] += cx;
+        pos[i * 3 + 1] = cyMin + (pos[i * 3 + 1] % SPAN_Y);
+        pos[i * 3 + 2] += cz;
+      }
+      initialized = true;
+    }
+
+    const driftX = Math.sin(time * 0.45) * 1.1 * speedMul;
+    const driftZ = Math.cos(time * 0.38) * 0.9 * speedMul;
+    for (let i = 0; i < activeCount; i++) {
+      const i3 = i * 3;
+      const fall = seed[i3] * speedMul;
+      const ph = seed[i3 + 1];
+      let x = pos[i3] + (driftX + Math.sin(time * 1.4 + ph) * 0.65 * speedMul) * dt;
+      let y = pos[i3 + 1] - fall * dt;
+      let z = pos[i3 + 2] + (driftZ + Math.cos(time * 1.2 + ph) * 0.55 * speedMul) * dt;
+
+      // Wrap seamlessly into camera-centered box
+      const dx = x - cx;
+      if (dx > halfXZ) x -= SPAN_XZ;
+      else if (dx < -halfXZ) x += SPAN_XZ;
+      const dz = z - cz;
+      if (dz > halfXZ) z -= SPAN_XZ;
+      else if (dz < -halfXZ) z += SPAN_XZ;
+      if (y < cyMin) y += SPAN_Y;
+      else if (y > cyMin + SPAN_Y) y -= SPAN_Y;
+
+      pos[i3] = x;
+      pos[i3 + 1] = y;
+      pos[i3 + 2] = z;
+    }
+    posAttr.needsUpdate = true;
+  };
+  return pts;
 }

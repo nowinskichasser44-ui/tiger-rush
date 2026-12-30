@@ -290,6 +290,7 @@ export function addBuilding(buckets, rings, o) {
     if (!st.brick && st.roofColor === 'slate') st.roofColor = 'lead';
   }
   const isNight = !!o.isNight;
+  const isWinter = !!o.isWinter;
   const height = Math.max(4.5, o.height);
   const box = orientedBox(outer);
   const fill = box ? area / (4 * box.hu * box.hv) : 0;
@@ -317,7 +318,7 @@ export function addBuilding(buckets, rings, o) {
   const wallMat = wallMaterial(st.facade, isNight);
   const trimMat = solid(st.trim, { roughness: 0.75 });
   const plinthMat = solid(st.brick ? 0xcfc3a6 : 0xb7ad97, { roughness: 0.9 });
-  const roofMat = solid(ROOF_COLORS[st.roofColor], { roughness: 0.85 });
+  const roofMat = solid(isWinter ? PALETTE.snowRoof : ROOF_COLORS[st.roofColor], { roughness: isWinter ? 0.9 : 0.85 });
 
   // 1. plinth + facade walls (outer ring and courtyard holes)
   for (const ring of [outer, ...holes]) {

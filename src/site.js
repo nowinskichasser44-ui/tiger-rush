@@ -36,7 +36,7 @@ const SHAPES = {
   person: () => merge(new THREE.CylinderGeometry(0.2, 0.27, 1.1, 7).translate(0, 0.75, 0), new THREE.IcosahedronGeometry(0.19, 1).translate(0, 1.5, 0))
 };
 
-export function buildSite({ track, clearOfBuildings, isPaved, inSightline, trees, zone }) {
+export function buildSite({ track, clearOfBuildings, isPaved, inSightline, trees, zone, isWinter = false }) {
   const group = new THREE.Group();
   group.name = 'Site';
   const lists = new Map();
@@ -107,16 +107,22 @@ export function buildSite({ track, clearOfBuildings, isPaved, inSightline, trees
     }
   }
 
+  const HEDGE_COL = isWinter ? 0x2f5a46 : 0x3f6b33;
+  const SHRUB_COL = isWinter ? 0xd9e6f2 : 0x4d7d3b;
+  const SOIL_COL = isWinter ? PALETTE.snowShadow : 0x6a4d38;
+  const BLOOM_A = isWinter ? PALETTE.snowBase : PALETTE.gold;
+  const BLOOM_B = isWinter ? 0xd2e1ee : 0xf4efe6;
+
   function garden(cx, cz, f, r) {
     const yaw = Math.atan2(f.tangent.x, f.tangent.z);
-    put('soil', 0x6a4d38, cx, cz, 0, r * 0.62, 1, r * 0.62);
+    put('soil', SOIL_COL, cx, cz, 0, r * 0.62, 1, r * 0.62);
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2;
-      if (i % 4) put('hedge', 0x3f6b33, cx + Math.sin(a) * r * 0.72, cz + Math.cos(a) * r * 0.72, a, r * 0.3, 0.8, 0.8);
-      put('mums', i % 2 ? PALETTE.gold : 0xf4efe6, cx + Math.sin(a) * r * 0.45, cz + Math.cos(a) * r * 0.45, a);
-      if (i % 2) put('mums', PALETTE.gold, cx + Math.sin(a) * r * 0.2, cz + Math.cos(a) * r * 0.2, a);
+      if (i % 4) put('hedge', HEDGE_COL, cx + Math.sin(a) * r * 0.72, cz + Math.cos(a) * r * 0.72, a, r * 0.3, 0.8, 0.8);
+      put('mums', i % 2 ? BLOOM_A : BLOOM_B, cx + Math.sin(a) * r * 0.45, cz + Math.cos(a) * r * 0.45, a);
+      if (i % 2) put('mums', BLOOM_A, cx + Math.sin(a) * r * 0.2, cz + Math.cos(a) * r * 0.2, a);
     }
-    put('shrub', 0x4d7d3b, cx, cz, 0, 1.3, 1.9, 1.3);
+    put('shrub', SHRUB_COL, cx, cz, 0, 1.3, 1.9, 1.3);
     for (const s of [-1, 1]) put('bench', 0x23262b, cx + f.tangent.x * s * (r + 0.6), cz + f.tangent.z * s * (r + 0.6), yaw + (s > 0 ? Math.PI : 0));
   }
 
@@ -130,15 +136,15 @@ export function buildSite({ track, clearOfBuildings, isPaved, inSightline, trees
       put('umbrella', i % 2 ? PALETTE.gold : 0x17181b, x, z, yaw);
       if (hash01(i, seed) < 0.75) put('person', SHIRTS[i % 3], x + f.right.x * 1.5, z + f.right.z * 1.5, 0, 1, 0.75, 1);
     }
-    for (const s of [-1, 1]) put('hedge', 0x3f6b33, cx + f.tangent.x * s * (along / 2 + 0.6), cz + f.tangent.z * s * (along / 2 + 0.6), yaw, deep, 0.9, 0.9);
+    for (const s of [-1, 1]) put('hedge', HEDGE_COL, cx + f.tangent.x * s * (along / 2 + 0.6), cz + f.tangent.z * s * (along / 2 + 0.6), yaw, deep, 0.9, 0.9);
   }
 
   function bed(cx, cz, f, along) {
     const yaw = Math.atan2(f.tangent.x, f.tangent.z);
-    put('asphalt', 0x6a4d38, cx, cz, yaw, 2.2, 1.6, along);
+    put('asphalt', SOIL_COL, cx, cz, yaw, 2.2, 1.6, along);
     for (let a = -along / 2 + 0.8, i = 0; a < along / 2; a += 1.3, i++) {
       const x = cx + f.tangent.x * a, z = cz + f.tangent.z * a;
-      put(i % 3 === 2 ? 'shrub' : 'mums', i % 3 === 2 ? 0x4d7d3b : i % 3 ? PALETTE.gold : 0xf4efe6, x, z, i, 1, 1, 1);
+      put(i % 3 === 2 ? 'shrub' : 'mums', i % 3 === 2 ? SHRUB_COL : i % 3 ? BLOOM_A : BLOOM_B, x, z, i, 1, 1, 1);
     }
   }
 
