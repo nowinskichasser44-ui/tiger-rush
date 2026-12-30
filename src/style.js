@@ -848,8 +848,8 @@ export function asphaltTexture() {
         g.fillRect(r() * w, r() * h, 2, 2);
       }
       g.fillStyle = hex(PALETTE.whiteTrim);
-      g.fillRect(10, 0, 5, h);
-      g.fillRect(w - 15, 0, 5, h);
+      g.fillRect(8, 0, 7, h);
+      g.fillRect(w - 15, 0, 7, h);
     });
     t.repeat.set(1, 1);
     return t;

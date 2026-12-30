@@ -107,40 +107,6 @@ function applyCornerTreatments(frames, closed) {
   }
 }
 
-/**
- * Helper: minimum distance from world point (wx, wz) to any track segment whose
- * frame index is outside +/- ignoreRadius of refIdx (detects self-crossing curbs on hairpins).
- */
-function distToNonAdjacentFrames(frames, closed, wx, wz, refIdx, ignoreRadius = 5) {
-  const n = frames.length;
-  const segCount = closed ? n : n - 1;
-  let bestSq = Infinity;
-  for (let j = 0; j < segCount; j++) {
-    let diff = Math.abs(j - refIdx);
-    if (closed) diff = Math.min(diff, n - diff);
-    if (diff <= ignoreRadius) continue;
-    const a = frames[j].pos;
-    const b = frames[(j + 1) % n].pos;
-    const r = closestPointOnSegment2D(wx, wz, a.x, a.z, b.x, b.z);
-    if (r.distSq < bestSq) bestSq = r.distSq;
-  }
-  return Math.sqrt(bestSq);
-}
-
-/** Minimum distance from world point (wx, wz) to ALL track segments. */
-function distToAnyFrame(frames, closed, wx, wz) {
-  const n = frames.length;
-  const segCount = closed ? n : n - 1;
-  let bestSq = Infinity;
-  for (let j = 0; j < segCount; j++) {
-    const a = frames[j].pos;
-    const b = frames[(j + 1) % n].pos;
-    const r = closestPointOnSegment2D(wx, wz, a.x, a.z, b.x, b.z);
-    if (r.distSq < bestSq) bestSq = r.distSq;
-  }
-  return Math.sqrt(bestSq);
-}
-
 /** Flat strip using per-frame or constant lateral offsets for frames[i0..i1]. */
 function strip(frames, i0, i1, getO0, getO1, y, closed, totalLength, vScale = 4) {
   const pos = [];
@@ -187,113 +153,197 @@ function strip(frames, i0, i1, getO0, getO1, y, closed, totalLength, vScale = 4)
   return g;
 }
 
-/** Proper 2D segment-segment intersection test (excluding shared endpoints). */
-function segmentsIntersect2D(ax, az, bx, bz, cx, cz, dx, dz) {
-  const cross = (px, pz, qx, qz, rx, rz) => (qx - px) * (rz - pz) - (qz - pz) * (rx - px);
-  const d1 = cross(cx, cz, dx, dz, ax, az);
-  const d2 = cross(cx, cz, dx, dz, bx, bz);
-  const d3 = cross(ax, az, bx, bz, cx, cz);
-  const d4 = cross(ax, az, bx, bz, dx, dz);
-  return ((d1 > 1e-4 && d2 < -1e-4) || (d1 < -1e-4 && d2 > 1e-4)) &&
-         ((d3 > 1e-4 && d4 < -1e-4) || (d3 < -1e-4 && d4 > 1e-4));
-}
-
 /**
- * Raised diagonal-striped curb box.
- * Automatically suppresses bow-tie foldback segments AND segments that would cut
- * across the road corridor or cross each other in an X shape on ultra-tight bends.
+ * Raised diagonal-striped curb ribbon built as continuous mitered polylines.
+ * Uses non-adjacent leg checks (so tight curves never falsely drop their own curbs)
+ * and matches `strip()`'s foldback suppression so inner bends stay gap-free without
+ * bowtie or X-shaped self-intersections.
  */
 function curb(frames, sideSign, closed, skip) {
   const pos = [];
   const uv = [];
   const idx = [];
   const n = frames.length;
-  const last = closed ? n : n - 1;
-  const kept = [];
-  const minClear = HALF_ROAD_WIDTH - 0.15;
-
-  for (let i = 0; i < last; i++) {
-    const a = frames[i];
-    const b = frames[(i + 1) % n];
-    if (skip(a) || skip(b)) continue;
-
-    const aInner = sideSign < 0 ? a.leftOffset : a.rightOffset;
-    const aOuter = aInner + sideSign * CURB_W;
-    const bInner = sideSign < 0 ? b.leftOffset : b.rightOffset;
-    const bOuter = bInner + sideSign * CURB_W;
-
-    // 1. Check forward direction of the offset edge to eliminate tight-turn swallowtail foldbacks
-    const aix = a.pos.x + a.right.x * aInner;
-    const aiz = a.pos.z + a.right.z * aInner;
-    const bix = b.pos.x + b.right.x * bInner;
-    const biz = b.pos.z + b.right.z * bInner;
-    const edgeDot = (bix - aix) * a.tangent.x + (biz - aiz) * a.tangent.z;
-    if (edgeDot <= 0.2) continue;
-
-    // 2. Reject any curb segment whose inner endpoints or midpoints encroach inside ANY road frame
-    const mx = (aix + bix) * 0.5;
-    const mz = (aiz + biz) * 0.5;
-    const aox = a.pos.x + a.right.x * aOuter;
-    const aoz = a.pos.z + a.right.z * aOuter;
-    const box = b.pos.x + b.right.x * bOuter;
-    const boz = b.pos.z + b.right.z * bOuter;
-    if (
-      distToAnyFrame(frames, closed, aix, aiz) < minClear ||
-      distToAnyFrame(frames, closed, bix, biz) < minClear ||
-      distToAnyFrame(frames, closed, mx, mz) < minClear ||
-      distToAnyFrame(frames, closed, (aox + box) * 0.5, (aoz + boz) * 0.5) < minClear
-    ) {
-      continue;
+  // Side-aware road clearance: rejects any curb vertex encroaching into ANY road segment
+  // other than the two segments immediately touching frame `ownIdx` itself.
+  // - Never falsely rejects outer curves (vertex is >= edge away from all segments).
+  // - Immediately rejects inner-apex vertices on ultra-tight bends (R < halfWidth) that
+  //   would protrude across the exit lane and form an X-spike on the road.
+  const segCountAll = closed ? n : n - 1;
+  const isClearOfRoad = (wx, wz, ownIdx, ownEdge, margin = -0.12) => {
+    for (let j = 0; j < segCountAll; j++) {
+      if (j === ownIdx || (j + 1) % n === ownIdx) continue;
+      const fa = frames[j];
+      const fb = frames[(j + 1) % n];
+      const r = closestPointOnSegment2D(wx, wz, fa.pos.x, fa.pos.z, fb.pos.x, fb.pos.z);
+      const lat = (wx - r.cx) * fa.right.x + (wz - r.cy) * fa.right.z;
+      let edge = lat < 0 ? -fa.leftOffset : fa.rightOffset;
+      let di = Math.abs(j - ownIdx);
+      if (closed) di = Math.min(di, n - di);
+      if (di <= 8) edge = Math.min(edge, ownEdge);
+      const lim = edge + margin;
+      if (r.distSq < lim * lim) return false;
     }
+    return true;
+  };
 
-    // 3. Reject & trim any remaining X-shaped self-intersection against recent segments on the same side
-    let crossedIdx = -1;
-    for (let k = kept.length - 1; k >= 0; k--) {
-      const prev = kept[k];
-      let diff = i - prev.i;
-      if (diff > 28) break;
-      if (diff <= 1) continue;
-      if (
-        segmentsIntersect2D(aix, aiz, bix, biz, prev.aix, prev.aiz, prev.bix, prev.biz) ||
-        segmentsIntersect2D(aox, aoz, box, boz, prev.aox, prev.aoz, prev.box, prev.boz)
-      ) {
-        crossedIdx = k;
-        break;
-      }
+  // 1. Collect contiguous non-skipped frame runs (rotating closed tracks to a skip break if one exists)
+  let order;
+  let fullLoop = false;
+  if (closed) {
+    const firstSkip = frames.findIndex((f) => skip(f));
+    if (firstSkip < 0) {
+      order = frames;
+      fullLoop = true;
+    } else {
+      order = frames.slice(firstSkip).concat(frames.slice(0, firstSkip));
     }
-    if (crossedIdx >= 0) {
-      kept.splice(crossedIdx);
-      continue;
-    }
-
-    kept.push({ i, a, b, aInner, aOuter, bInner, bOuter, aix, aiz, bix, biz, aox, aoz, box, boz });
+  } else {
+    order = frames;
   }
 
+  const runs = [];
+  let curRun = [];
+  for (const f of order) {
+    if (skip(f)) {
+      if (curRun.length >= 2) runs.push({ frames: curRun, loop: false });
+      curRun = [];
+    } else {
+      curRun.push(f);
+    }
+  }
+  if (curRun.length >= 2) runs.push({ frames: curRun, loop: fullLoop });
+
   let v = 0;
-  for (const seg of kept) {
-    const { a, b, aInner, aOuter, bInner, bOuter } = seg;
-    const o0a = Math.min(aInner, aOuter);
-    const o1a = Math.max(aInner, aOuter);
-    const o0b = Math.min(bInner, bOuter);
-    const o1b = Math.max(bInner, bOuter);
+  for (const run of runs) {
+    // 2. Build forward-progress, road-clear inner edge vertices (matches wall geometry on tight bends)
+    const verts = [];
+    let cumArc = 0;
+    for (let k = 0; k < run.frames.length; k++) {
+      const f = run.frames[k];
+      const innerOff = sideSign < 0 ? f.leftOffset : f.rightOffset;
+      const ownEdge = Math.abs(innerOff);
+      const ix = f.pos.x + f.right.x * innerOff;
+      const iz = f.pos.z + f.right.z * innerOff;
 
-    const P = (f, o, y) => [f.pos.x + f.right.x * o, y, f.pos.z + f.right.z * o];
-    const q = [
-      P(a, o0a, 0), P(a, o1a, 0), P(b, o1b, 0), P(b, o0b, 0),
-      P(a, o0a, CURB_H), P(a, o1a, CURB_H), P(b, o1b, CURB_H), P(b, o0b, CURB_H)
-    ];
-    q.forEach((p) => pos.push(...p));
+      if (!isClearOfRoad(ix, iz, f.index, ownEdge)) continue;
 
-    const v0 = a.arcLen / 2.2;
-    const v1 = (a.arcLen + FRAME_SPACING) / 2.2;
-    uv.push(0, v0, 1, v0, 1, v1, 0, v1, 0, v0, 1, v0, 1, v1, 0, v1);
+      if (verts.length > 0) {
+        const prev = verts[verts.length - 1];
+        const dx = ix - prev.ix;
+        const dz = iz - prev.iz;
+        const step = Math.hypot(dx, dz);
+        if (step < 0.15) continue;
+        // Drop inner-apex foldback points that step backwards against track tangent
+        if (dx * f.tangent.x + dz * f.tangent.z <= 0.15) continue;
+        cumArc += step;
+      }
+      verts.push({ ix, iz, ox: ix, oz: iz, arc: cumArc, rx: f.right.x, rz: f.right.z });
+    }
+    const m = verts.length;
+    if (m < 2) continue;
 
-    idx.push(
-      v + 4, v + 5, v + 7, v + 5, v + 6, v + 7,
-      v + 0, v + 4, v + 3, v + 4, v + 7, v + 3,
-      v + 1, v + 2, v + 5, v + 2, v + 6, v + 5
-    );
-    v += 8;
+    // 3. Compute smooth mitered outward normals for outer edge of curb
+    const segCount = run.loop ? m : m - 1;
+    const segN = new Array(segCount);
+    for (let k = 0; k < segCount; k++) {
+      const a = verts[k];
+      const b = verts[(k + 1) % m];
+      const dx = b.ix - a.ix;
+      const dz = b.iz - a.iz;
+      const len = Math.hypot(dx, dz) || 1;
+      // Outward unit normal: +right for sideSign=+1, -right for sideSign=-1
+      segN[k] = [(-sideSign * dz) / len, (sideSign * dx) / len];
+    }
+
+    for (let k = 0; k < m; k++) {
+      let nx, nz;
+      if (run.loop) {
+        const nPrev = segN[(k - 1 + segCount) % segCount];
+        const nNext = segN[k];
+        nx = nPrev[0] + nNext[0];
+        nz = nPrev[1] + nNext[1];
+        const ml = Math.hypot(nx, nz);
+        if (ml > 1e-4) {
+          nx /= ml;
+          nz /= ml;
+          const miter = Math.min(1.45, 1 / Math.max(0.65, nx * nNext[0] + nz * nNext[1]));
+          nx *= CURB_W * miter;
+          nz *= CURB_W * miter;
+        } else {
+          nx = nNext[0] * CURB_W;
+          nz = nNext[1] * CURB_W;
+        }
+      } else if (k === 0) {
+        nx = segN[0][0] * CURB_W;
+        nz = segN[0][1] * CURB_W;
+      } else if (k === m - 1) {
+        nx = segN[segCount - 1][0] * CURB_W;
+        nz = segN[segCount - 1][1] * CURB_W;
+      } else {
+        const nPrev = segN[k - 1];
+        const nNext = segN[k];
+        nx = nPrev[0] + nNext[0];
+        nz = nPrev[1] + nNext[1];
+        const ml = Math.hypot(nx, nz);
+        if (ml > 1e-4) {
+          nx /= ml;
+          nz /= ml;
+          const miter = Math.min(1.45, 1 / Math.max(0.65, nx * nNext[0] + nz * nNext[1]));
+          nx *= CURB_W * miter;
+          nz *= CURB_W * miter;
+        } else {
+          nx = nNext[0] * CURB_W;
+          nz = nNext[1] * CURB_W;
+        }
+      }
+      verts[k].ox = verts[k].ix + nx;
+      verts[k].oz = verts[k].iz + nz;
+    }
+
+    // 4. Prevent outer-edge twist/bowtie on ultra-tight inner corners
+    for (let k = 0; k < segCount; k++) {
+      const a = verts[k];
+      const b = verts[(k + 1) % m];
+      const idX = b.ix - a.ix, idZ = b.iz - a.iz;
+      const odX = b.ox - a.ox, odZ = b.oz - a.oz;
+      if (odX * idX + odZ * idZ < 0) {
+        const mx = (a.ox + b.ox) * 0.5;
+        const mz = (a.oz + b.oz) * 0.5;
+        a.ox = b.ox = mx;
+        a.oz = b.oz = mz;
+      }
+    }
+
+    // 5. Emit closed 3D curb box segments with verified CCW outward normals (+Y top, -right left, +right right)
+    const loopCloseLen = run.loop ? Math.hypot(verts[0].ix - verts[m - 1].ix, verts[0].iz - verts[m - 1].iz) : 0;
+    for (let k = 0; k < segCount; k++) {
+      const a = verts[k];
+      const b = verts[(k + 1) % m];
+      if (Math.hypot(b.ix - a.ix, b.iz - a.iz) < 0.05) continue;
+
+      // Order left-to-right across the curb: left side (sideSign < 0) has outer on left (0) and inner on right (1)
+      const a0x = sideSign < 0 ? a.ox : a.ix, a0z = sideSign < 0 ? a.oz : a.iz;
+      const a1x = sideSign < 0 ? a.ix : a.ox, a1z = sideSign < 0 ? a.iz : a.oz;
+      const b0x = sideSign < 0 ? b.ox : b.ix, b0z = sideSign < 0 ? b.oz : b.iz;
+      const b1x = sideSign < 0 ? b.ix : b.ox, b1z = sideSign < 0 ? b.iz : b.oz;
+
+      pos.push(
+        a0x, 0, a0z,      a1x, 0, a1z,      b1x, 0, b1z,      b0x, 0, b0z,
+        a0x, CURB_H, a0z, a1x, CURB_H, a1z, b1x, CURB_H, b1z, b0x, CURB_H, b0z
+      );
+
+      const v0 = a.arc / 2.2;
+      const v1 = (k === m - 1 && run.loop ? a.arc + loopCloseLen : b.arc) / 2.2;
+      uv.push(0, v0, 1, v0, 1, v1, 0, v1, 0, v0, 1, v0, 1, v1, 0, v1);
+
+      idx.push(
+        v + 4, v + 5, v + 7, v + 5, v + 6, v + 7, // top (+Y)
+        v + 0, v + 4, v + 3, v + 4, v + 7, v + 3, // left face (-right)
+        v + 1, v + 2, v + 5, v + 2, v + 6, v + 5  // right face (+right)
+      );
+      v += 8;
+    }
   }
 
   const g = new THREE.BufferGeometry();
@@ -599,13 +649,32 @@ export function buildTrack(scene, data, { isNight = false } = {}) {
     })
   );
 
-  const leftSkip = (f) =>
-    f.surface === 'turf' || (openLeftMerge && mergeAt && f.pos.distanceTo(mergeAt) < mergeGap);
-  const rightSkip = (f) =>
-    f.surface === 'turf' || (openRightMerge && mergeAt && f.pos.distanceTo(mergeAt) < mergeGap);
+  const isLeftMerge = (f) => openLeftMerge && mergeAt && f.pos.distanceTo(mergeAt) < mergeGap;
+  const isRightMerge = (f) => openRightMerge && mergeAt && f.pos.distanceTo(mergeAt) < mergeGap;
+  const leftSkip = (f) => f.surface === 'turf' || isLeftMerge(f);
+  const rightSkip = (f) => f.surface === 'turf' || isRightMerge(f);
 
   group.add(new THREE.Mesh(curb(frames, -1, isClosed, leftSkip), curbMat));
   group.add(new THREE.Mesh(curb(frames, 1, isClosed, rightSkip), curbMat));
+
+  // Gate curbs across the Lap-1 lead-in merge: hidden while lead-in is open, shown on Laps 2+
+  // alongside TrackWallsGate so the solid curb closes seamlessly with zero 32 m gap.
+  const gateCurbGroup = new THREE.Group();
+  gateCurbGroup.name = 'TrackCurbGate';
+  gateCurbGroup.userData.noMerge = true;
+  gateCurbGroup.visible = false;
+  if (lead) {
+    const keepMergeSpan = (isMerge) => (f) => {
+      if (f.surface === 'turf') return true;
+      const i = f.index;
+      const prev = frames[isClosed ? (i - 1 + n) % n : Math.max(0, i - 1)];
+      const next = frames[isClosed ? (i + 1) % n : Math.min(n - 1, i + 1)];
+      return !(isMerge(f) || isMerge(prev) || isMerge(next));
+    };
+    if (openLeftMerge) gateCurbGroup.add(new THREE.Mesh(curb(frames, -1, isClosed, keepMergeSpan(isLeftMerge)), curbMat));
+    if (openRightMerge) gateCurbGroup.add(new THREE.Mesh(curb(frames, 1, isClosed, keepMergeSpan(isRightMerge)), curbMat));
+    group.add(gateCurbGroup);
+  }
 
   // Continuous trackside walls (v0.6). Where the lap-1 lead-in crosses the wall line the wall
   // is a gate: open during the lead-in, closed afterwards so the infield is never a shortcut.
@@ -691,6 +760,7 @@ export function buildTrack(scene, data, { isNight = false } = {}) {
   function setLeadInActive(active) {
     active = !!active && !!lead;
     leadActiveNow = active;
+    gateCurbGroup.visible = !active;
     if (wallMeshes) {
       wallMeshes.gateGroup.visible = !active;
       wallMeshes.leadGroup.visible = active;

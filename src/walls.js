@@ -383,20 +383,34 @@ function drawPaw(g, cx, cy, r, color) {
 let railTex = null;
 function railingTexture() {
   if (railTex) return railTex;
+  const W = 512, H = 128;
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 64;
+  c.width = W;
+  c.height = H;
   const g = c.getContext('2d');
-  g.clearRect(0, 0, 256, 64);
-  g.fillStyle = '#16171a';
-  g.fillRect(0, 4, 256, 5); // top rail
-  g.fillRect(0, 54, 256, 5); // bottom rail
-  for (let x = 6; x < 256; x += 16) g.fillRect(x, 4, 4, 55); // pickets
-  g.fillStyle = '#F1B82D';
-  for (let x = 6; x < 256; x += 16) g.fillRect(x - 1, 0, 6, 5); // gold finials
+  g.clearRect(0, 0, W, H);
+  // Crisp wrought-iron vertical pickets + subtle decorative upper crossbar.
+  // Top & bottom solid horizontal bars and structural posts are real 3D geometry
+  // so trackside boundary lines never alpha-discard or break into dashes at distance.
+  const step = 32; // 16 pickets per 1.6 m repeat (~10 cm spacing)
+  for (let x = 12; x < W; x += step) {
+    g.fillStyle = '#141518';
+    g.fillRect(x, 0, 9, H);
+    // Subtle metallic highlight edge so pickets stay readable at night & against dark trees
+    g.fillStyle = '#2d3038';
+    g.fillRect(x + 2, 0, 2, H);
+    // Small gold collar finial right under the top rail
+    g.fillStyle = '#F1B82D';
+    g.fillRect(x - 1, 4, 11, 10);
+  }
+  // Thin secondary upper rail bar tying pickets together
+  g.fillStyle = '#141518';
+  g.fillRect(0, 14, W, 6);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.ClampToEdgeWrapping;
+  t.anisotropy = 8;
   railTex = t;
   return t;
 }
@@ -442,35 +456,76 @@ export function buildWallMeshes(lines, { isNight = false, isRailing = () => fals
     emissive: isNight ? PALETTE.gold : 0x000000,
     emissiveIntensity: isNight ? 0.3 : 0
   });
+  // Smooth alpha-blended pickets (depthWrite: false) framed by opaque 3D iron rails & posts:
+  // pickets never abruptly vanish into air via mipmap alpha-test cutoff at medium/far distance.
   const railMat = mat('wallRailing', () =>
-    new THREE.MeshStandardMaterial({ map: railingTexture(), transparent: false, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5 })
+    new THREE.MeshStandardMaterial({
+      map: railingTexture(),
+      transparent: true,
+      alphaTest: 0.03,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      roughness: 0.5
+    })
   );
+
+  const RAIL_DEPTH = 0.1;
+  const BOT_RAIL_H = 0.13;
+  const TOP_RAIL_Y0 = WALL_H - 0.11;
 
   let panelCounter = 0;
   for (const L of lines) {
     const target = L.lead ? leadGroup : L.gate ? gateGroup : group;
-    const railOnly = !!L.lead; // the Tiger Walk is fenced with see-through railings
+    const railOnly = !!L.lead; // the Tiger Walk / 8th St lead-in is fenced with see-through railings
     const B = { pos: [], uv: [], back: [], cap: [], rail: [], railUv: [] };
     const pts = L.pts;
     let segInPanel = 0;
     let row = hashRow(panelCounter++, rows);
     let railU = 0;
+    let inRailRun = false;
+    let distSincePost = 0;
+    let lastRailEnd = null;
+    let lastRailNormal = null;
     for (let k = 0; k < pts.length - 1; k++) {
       const a = pts[k], b = pts[k + 1];
       const len = Math.hypot(b.x - a.x, b.z - a.z);
       if (len < 0.05) continue;
-      // outward normal (away from the road) for back faces / landmark test
+      // inward normal (toward the road)
       const s = segNormal(a, b, L);
       const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
       // order the endpoints so a quad's own normal (-dz, dx) faces the road
       const faces = -(b.z - a.z) * s[0] + (b.x - a.x) * s[1] >= 0;
       const fa = faces ? a : b, fb = faces ? b : a;
       if (railOnly || isRailing(mx, mz, -s[0], -s[1])) {
-        quad(B.rail, fa, fb, 0, WALL_H);
+        // 1. Opaque 3D bottom plinth rail (never disappears at any distance or grazing angle)
+        quad(B.back, fa, fb, 0, BOT_RAIL_H);
+        quad(B.back, fb, fa, 0, BOT_RAIL_H, s, RAIL_DEPTH);
+        capQuad(B.back, fa, fb, BOT_RAIL_H, s, RAIL_DEPTH, 0);
+        // 2. Opaque 3D top iron rail + gold trim cap (continuous solid line to the horizon)
+        quad(B.back, fa, fb, TOP_RAIL_Y0, WALL_H);
+        quad(B.back, fb, fa, TOP_RAIL_Y0, WALL_H, s, RAIL_DEPTH);
+        capQuadDown(B.back, fa, fb, TOP_RAIL_Y0, s, RAIL_DEPTH);
+        capQuad(B.cap, fa, fb, WALL_H, s, RAIL_DEPTH + 0.02, 0.02);
+        // 3. Solid 3D vertical iron posts at run start and every ~4 m (hides curve joints too)
+        if (!inRailRun || distSincePost >= 3.8) {
+          railPost(B.back, B.cap, a.x - s[0] * (RAIL_DEPTH * 0.5), a.z - s[1] * (RAIL_DEPTH * 0.5), WALL_H);
+          distSincePost = 0;
+        }
+        inRailRun = true;
+        distSincePost += len;
+        lastRailEnd = b;
+        lastRailNormal = s;
+        // 4. Anti-aliased wrought-iron picket panel centered inside the 3D iron frame
+        quad(B.rail, fa, fb, BOT_RAIL_H - 0.01, TOP_RAIL_Y0 + 0.01, s, RAIL_DEPTH * 0.5);
         B.railUv.push(railU, 0, railU + len / 1.6, 0, railU + len / 1.6, 1, railU, 1);
         railU += len / 1.6;
         segInPanel = 0;
         continue;
+      }
+      if (inRailRun && lastRailEnd && lastRailNormal) {
+        railPost(B.back, B.cap, lastRailEnd.x - lastRailNormal[0] * (RAIL_DEPTH * 0.5), lastRailEnd.z - lastRailNormal[1] * (RAIL_DEPTH * 0.5), WALL_H);
+        inRailRun = false;
+        distSincePost = 0;
       }
       const u0 = segInPanel / PANEL_LEN_SEGS;
       const u1 = (segInPanel + 1) / PANEL_LEN_SEGS;
@@ -489,10 +544,13 @@ export function buildWallMeshes(lines, { isNight = false, isRailing = () => fals
         row = hashRow(panelCounter++, rows);
       }
     }
+    if (inRailRun && lastRailEnd && lastRailNormal && distSincePost > 0.6) {
+      railPost(B.back, B.cap, lastRailEnd.x - lastRailNormal[0] * (RAIL_DEPTH * 0.5), lastRailEnd.z - lastRailNormal[1] * (RAIL_DEPTH * 0.5), WALL_H);
+    }
     addMesh(target, B.pos, B.uv, boardMat, true);
     addMesh(target, B.back, null, backMat, true);
     addMesh(target, B.cap, null, capMat, false);
-    addMesh(target, B.rail, B.railUv, railMat, true);
+    addMesh(target, B.rail, B.railUv, railMat, false);
   }
   return { group, gateGroup, leadGroup };
 }
@@ -527,14 +585,40 @@ function quad(arr, a, b, y0, y1, n, off = 0) {
   );
 }
 
-function capQuad(arr, a, b, y, n, depth) {
-  const ix = n[0] * 0.03, iz = n[1] * 0.03;
+function capQuad(arr, a, b, y, n, depth, inset = 0.03) {
+  const ix = n[0] * inset, iz = n[1] * inset;
   const ox = -n[0] * depth, oz = -n[1] * depth;
   const p = [a.x + ix, a.z + iz, a.x + ox, a.z + oz, b.x + ox, b.z + oz, b.x + ix, b.z + iz];
   // normal.y of (p1-p0) x (p2-p0) = dz1*dx2 - dx1*dz2 ; must be > 0 (facing up)
   const ny = (p[3] - p[1]) * (p[4] - p[0]) - (p[2] - p[0]) * (p[5] - p[1]);
   if (ny >= 0) arr.push(p[0], y, p[1], p[2], y, p[3], p[4], y, p[5], p[6], y, p[7]);
   else arr.push(p[6], y, p[7], p[4], y, p[5], p[2], y, p[3], p[0], y, p[1]);
+}
+
+function capQuadDown(arr, a, b, y, n, depth) {
+  const ox = -n[0] * depth, oz = -n[1] * depth;
+  const p = [a.x, a.z, a.x + ox, a.z + oz, b.x + ox, b.z + oz, b.x, b.z];
+  const ny = (p[3] - p[1]) * (p[4] - p[0]) - (p[2] - p[0]) * (p[5] - p[1]);
+  // facing down (-Y): opposite winding from capQuad
+  if (ny <= 0) arr.push(p[0], y, p[1], p[2], y, p[3], p[4], y, p[5], p[6], y, p[7]);
+  else arr.push(p[6], y, p[7], p[4], y, p[5], p[2], y, p[3], p[0], y, p[1]);
+}
+
+function pushBox(arr, cx, cz, hw, y0, y1) {
+  const x0 = cx - hw, x1 = cx + hw, z0 = cz - hw, z1 = cz + hw;
+  // +Z, -Z, +X, -X, +Y (all CCW outward)
+  arr.push(
+    x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1,
+    x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0,
+    x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1,
+    x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0,
+    x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0
+  );
+}
+
+function railPost(backArr, capArr, cx, cz, h) {
+  pushBox(backArr, cx, cz, 0.06, 0, h);
+  pushBox(capArr, cx, cz, 0.075, h, h + 0.045);
 }
 
 function addMesh(parent, pos, uv, material, castShadow) {

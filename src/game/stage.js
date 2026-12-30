@@ -1,4 +1,5 @@
 import { buildTrack } from '../track.js';
+import { disposeWallTextures } from '../walls.js';
 import { setupAtmosphere, getPresetForTrack, clearCachedResources } from '../style.js';
 import { buildCampusWorld } from '../world.js';
 import { createArcadeCar } from '../car.js';
@@ -56,6 +57,7 @@ export function createStage({ scene, camera, renderer, data }) {
       });
     }
     clearCachedResources();
+    disposeWallTextures();
   }
 
   return { build, clear };

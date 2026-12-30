@@ -2,6 +2,31 @@
 
 ---
 
+## v0.6.10 修复赛道两侧护栏与路缘实线未渲染/断线 Bug
+
+> 基线：v0.6.9（commit `2fc203c`）。针对实机游玩中赛道两侧护栏实线与路缘在远景/弯道出现未渲染、断成虚线或悬空缺口的问题完成全面根治：
+
+### 根因与修复清单
+1. **铁艺护栏远景与掠射角消失/断线根治**（`src/walls.js`）：
+   - **根因**：原有 `railingTexture()` 仅 `256×64` 且未开启各向异性过滤（`anisotropy = 1`），竖栏仅占 25% 像素宽、上下横栏仅 5 px 高，配合 `alphaTest: 0.5` 在 15–35 m 距离和掠射角下经 Mipmap 混合后 Alpha 跌破 `0.5`，导致 5 条赛道（`quad`、`lowry`、`rec`、`downtown`、`grand`）的引道及地标段铁艺护栏先丢失底栏与竖栏，只剩悬空细线，进而断成虚线乃至完全消失；
+   - **修复**：为每段铁艺护栏直接生成**实心 3D 不透明铁艺底栏、3D 铁艺顶栏、金色顶条（与广告板顶边无缝衔接且夜间自发光）以及约每 4 m 一根的 3D 铁艺立柱与金顶帽**（直接合入现有 `backMat`/`capMat` 静态网格，**几乎零新增 draw call**）；同时将铁艺竖栏贴图升级为 `512×128` + `anisotropy = 8` 抗锯齿平滑混合面板（`transparent: true, alphaTest: 0.03, depthWrite: false`），确保从 0 m 到地平线均连续清晰、不突兀消失。
+2. **急弯与引道并入处黄黑路缘缺口修复**（`src/track.js`）：
+   - **根因**：原有 `curb()` 逐段调用 `distToAnyFrame` 检测全部赛道帧（含紧邻弯道弦中点），在 Memorial Union 连续急弯误删外弯与内弯路缘（`lowry` 缺失 22 段、`grand` 缺失 17 段、`quad` 缺失 1 段）；此外 `quad` 与 `downtown` 第 1 圈引道并入处 32 m 路缘缺口在第 2–3 圈闭闸后仍永久缺失；
+   - **修复**：将 `curb()` 重构为连续斜接多段线生成，改用面向弯道侧的邻接豁免清障检测（彻底消除外弯误删与内弯 X 形穿插尖刺）；并为 `quad`、`downtown` 补充与 `TrackWallsGate` 同步显隐的 `TrackCurbGate`，第 1 圈开放引道，第 2–3 圈无缝闭合。
+3. **沥青赛道两侧白实线增强与切图贴图释放完善**（`src/style.js`、`src/game/stage.js`）：
+   - `asphaltTexture()` 两侧白实线宽度由 `5 px` 加粗至 `7 px`，提升移动端/远景清晰度；
+   - 在 `stage.clear()` 中补齐调用 `disposeWallTextures()`，防止跨赛道切换时复用已释放的 `CanvasTexture`（12 次切图零贴图泄漏）。
+
+### 回归验收
+- `npm run test:i18n`：**PASS**（8 语言 · 178 键 + 6 赛道）
+- `npm run test:corridor -- all`：**6/6 PASS**（0 阻挡）
+- `npm run test:drive -- all`：**6/6 PASS**（6 条赛道均 0% 偏离路面）
+- `npm run test:walls -- all`：**6/6 PASS**（每条 4 分钟墙体防穿透压力测试，0 穿透、0 卡死）
+- `node tools/playthrough.cjs`（桌面 + iPhone 13 横屏）：**desktop PASS · phone PASS**
+- 12 次切图贴图泄漏验证：首次 `quad` 48 张 → 连续切图 12 次回到 `quad` 50 张（`diff = 2 ≤ 2`，控制台 0 错误）；生产构建与单文件部署包均通过。
+
+---
+
 ## v0.6.9 雪景弗朗西斯草坪与 3 处场景地标精修
 
 > 基线：v0.6.8（commit `be089d3`）。根据真机 iPad 实测反馈完成四项视觉与场景打磨：
